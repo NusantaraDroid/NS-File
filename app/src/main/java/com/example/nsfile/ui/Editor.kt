@@ -14,6 +14,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
@@ -23,15 +24,21 @@ import com.example.nsfile.core.*
 import java.io.File
 import kotlinx.coroutines.*
 
+/** Posisi terakhir tiap file, dipakai saat file dibuka lagi. */
+private data class Place(val scroll: Int = 0, val cursor: Int = 0, val row: Int = 0, val offset: Int = 0)
+private val places = HashMap<String, Place>()
+
 /** File yang terbuka; tetap di memori saat editor diperkecil. */
 private class Doc(val origin: String, val file: File, loaded: Loaded) {
-    var value by mutableStateOf(TextFieldValue(loaded.text))
+    var value by mutableStateOf(TextFieldValue(loaded.text,
+        TextRange((places[origin]?.cursor ?: 0).coerceAtMost(loaded.text.length))))
     var saved by mutableStateOf(loaded.text)
     val dirty get() = value.text != saved
     val locked = !loaded.editable || origin.startsWith(Engine.previewDir().path)
     var readOnly by mutableStateOf(false)
     var lang by mutableStateOf(langOf(File(origin).name))
-    val scroll = ScrollState(0)
+    val scroll = ScrollState(places[origin]?.scroll ?: 0)
+    val list = LazyListState(places[origin]?.row ?: 0, places[origin]?.offset ?: 0)
     val undo = mutableStateListOf<TextFieldValue>()
     val redo = mutableStateListOf<TextFieldValue>()
     private var stamp = 0L
@@ -94,6 +101,12 @@ private fun EditorScreen(doc: Doc) {
     var query by remember { mutableStateOf("") }
     val text = doc.value.text
     val editable = !doc.locked && !doc.readOnly
+    DisposableEffect(doc) {
+        onDispose {
+            places[doc.origin] = Place(doc.scroll.value, doc.value.selection.start,
+                doc.list.firstVisibleItemIndex, doc.list.firstVisibleItemScrollOffset)
+        }
+    }
     var preview by remember { mutableStateOf(false) }
     val previewable = previewType(File(doc.origin).name) != null
     if (preview) {
@@ -194,32 +207,41 @@ private fun EditorScreen(doc: Doc) {
                         l.chunked(2000).ifEmpty { listOf("") }.mapIndexed { j, s -> (if (j == 0) "${i + 1}" else "") to s }
                     }
                 }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                    items(rows) { (n, s) ->
-                        Row {
-                            Text(n, Modifier.width(48.dp).padding(start = 6.dp), style = style, color = Color(gray))
-                            Text(remember(s, dark, doc.lang) { highlight(s, doc.lang, dark) }, style = style)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(Modifier.fillMaxSize(), doc.list) {
+                        items(rows) { (n, s) ->
+                            Row(Modifier.padding(end = 28.dp)) {
+                                Text(n, Modifier.width(48.dp).padding(start = 6.dp), style = style, color = Color(gray))
+                                Text(remember(s, dark, doc.lang) { highlight(s, doc.lang, dark) }, style = style)
+                            }
                         }
                     }
+                    FastScroller(doc.list, Modifier.align(Alignment.CenterEnd))
                 }
             } else Row(Modifier.weight(1f).fillMaxWidth()) {
                 val starts = remember(text) { listOf(0) + text.indices.filter { text[it] == '\n' }.map { it + 1 } }
-                Canvas(Modifier.width((starts.size.toString().length * 9 + 14).dp).fillMaxHeight().clipToBounds()
-                    .background(cardColor(dark))) {
-                    val l = layout ?: return@Canvas
-                    val paint = android.graphics.Paint().apply {
+                val density = LocalDensity.current
+                val paint = remember(gray, density) {
+                    android.graphics.Paint().apply {
                         color = gray
-                        textSize = 12.sp.toPx()
+                        textSize = with(density) { 12.sp.toPx() }
                         textAlign = android.graphics.Paint.Align.RIGHT
                         typeface = android.graphics.Typeface.MONOSPACE
                         isAntiAlias = true
                     }
+                }
+                Canvas(Modifier.width((starts.size.toString().length * 9 + 14).dp).fillMaxHeight().clipToBounds()
+                    .background(cardColor(dark))) {
+                    val l = layout ?: return@Canvas
                     val shift = 8.dp.toPx() - doc.scroll.value
-                    starts.forEachIndexed { i, at ->
-                        if (at > l.layoutInput.text.length) return@forEachIndexed
-                        val y = l.getLineBaseline(l.getLineForOffset(at)) + shift
-                        if (y > 0 && y < size.height + 40) drawContext.canvas.nativeCanvas.drawText(
-                            "${i + 1}", size.width - 6.dp.toPx(), y, paint)
+                    // Hanya gambar nomor baris yang terlihat; file panjang tetap mulus.
+                    val top = l.getLineStart(l.getLineForVerticalPosition((-shift).coerceAtLeast(0f)))
+                    var i = starts.binarySearch(top).let { if (it < 0) -it - 2 else it }.coerceAtLeast(0)
+                    while (i < starts.size && starts[i] <= l.layoutInput.text.length) {
+                        val y = l.getLineBaseline(l.getLineForOffset(starts[i])) + shift
+                        if (y > size.height + 40) break
+                        if (y > 0) drawContext.canvas.nativeCanvas.drawText("${i + 1}", size.width - 6.dp.toPx(), y, paint)
+                        i++
                     }
                 }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
@@ -233,7 +255,7 @@ private fun EditorScreen(doc: Doc) {
                     val current = MaterialTheme.colorScheme.onBackground.copy(alpha = .08f)
                     val side = if (wrap) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())
                     BasicTextField(doc.value, { doc.edit(it) },
-                        side.verticalScroll(doc.scroll).heightIn(min = height).padding(8.dp).drawBehind {
+                        side.verticalScroll(doc.scroll).heightIn(min = height).padding(8.dp, 8.dp, 28.dp, 8.dp).drawBehind {
                             val l = layout ?: return@drawBehind
                             val n = l.getLineForOffset(cursor.coerceAtMost(l.layoutInput.text.length))
                             drawRect(current, Offset(0f, l.getLineTop(n)),
@@ -241,6 +263,7 @@ private fun EditorScreen(doc: Doc) {
                         }.focusRequester(focus),
                         readOnly = doc.readOnly, textStyle = style, visualTransformation = colors,
                         onTextLayout = { layout = it }, cursorBrush = SolidColor(style.color))
+                    FastScroller(doc.scroll, Modifier.align(Alignment.CenterEnd))
                 }
             }
             if (editable) Row(Modifier.fillMaxWidth().background(cardColor(dark)).horizontalScroll(rememberScrollState())) {

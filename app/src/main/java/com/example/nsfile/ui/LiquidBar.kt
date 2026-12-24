@@ -98,9 +98,10 @@ fun LiquidBar(items: List<BarItem>, haze: HazeState, modifier: Modifier = Modifi
         Box(Modifier.matchParentSize()
             .graphicsLayer { scaleX = 1f + .02f * press; scaleY = 1f + .05f * press }
             .clip(CircleShape)
-            .hazeEffect(haze, HazeStyle(backgroundColor = if (dark) Color(0xFF121212) else Color(0xFFF7F7F9),
+            .then(if (Opts.lowEnd) Modifier.background(if (dark) Color(0xF21C1C1E) else Color(0xF2F7F7F9))
+            else Modifier.hazeEffect(haze, HazeStyle(backgroundColor = if (dark) Color(0xFF121212) else Color(0xFFF7F7F9),
                 tint = HazeTint(Color.White.copy(alpha = if (dark) .07f else .42f)),
-                blurRadius = 24.dp, noiseFactor = .02f))
+                blurRadius = 24.dp, noiseFactor = .02f)))
             .background(Brush.verticalGradient(
                 0f to Color.White.copy(if (dark) .14f else .55f),
                 .45f to Color.Transparent,

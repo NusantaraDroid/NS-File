@@ -43,7 +43,24 @@ val CATEGORIES = listOf(
     Category("Arsip", ARCHIVE_EXT),
 )
 
+data class Listing(val items: List<Item>, val error: String?, val locked: Boolean)
+
 object BrowserState {
+    /** Isi folder terakhir, supaya saat kembali daftar langsung tampil di posisi semula. */
+    val listings = mutableStateMapOf<String, Listing>()
+    private val recent = ArrayDeque<String>()
+    /** Posisi gulir per folder: indeks item dan offset. */
+    val positions = HashMap<String, Pair<Int, Int>>()
+    /** File/folder baru yang harus digulir sampai terlihat. */
+    var reveal by mutableStateOf<String?>(null)
+
+    fun cache(key: String, listing: Listing) {
+        listings[key] = listing
+        recent.remove(key)
+        recent.addLast(key)
+        while (recent.size > 12) listings.remove(recent.removeFirst())
+    }
+
     val home: String = Environment.getExternalStorageDirectory().absolutePath
     val tabs = mutableStateListOf(home)
     var tab by mutableIntStateOf(0)
@@ -67,6 +84,7 @@ object BrowserState {
         category = null
         query = ""
         searching = false
+        reveal = null
         selected.clear()
     }
 
@@ -108,10 +126,14 @@ private var dialog by mutableStateOf<Dialog?>(null)
 
 private fun parentOf(path: String) = File(path).parent ?: "/"
 
-private fun quick(cmd: String, args: List<String>) {
+private fun quick(cmd: String, args: List<String>, reveal: String? = null) {
     Ops.scope.launch {
         val result = withContext(Dispatchers.IO) { runCatching { Engine.call(cmd, args) } }
         result.onFailure { Ops.say(it.message ?: "Gagal") }
+        if (result.isSuccess && reveal != null) {
+            BrowserState.reveal = reveal
+            if (!Opts.hidden && File(reveal).name.startsWith(".")) Ops.say("Dibuat, tapi termasuk file tersembunyi")
+        }
         Ops.refresh()
     }
 }
@@ -159,7 +181,7 @@ private fun sorted(items: List<Item>): List<Item> {
         1 -> compareBy { it.size }
         2 -> compareBy { it.time }
         3 -> compareBy<Item> { it.ext }.thenBy { it.name.lowercase() }
-        else -> compareBy { it.name.lowercase() }
+        else -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
     }
     if (Opts.sortDesc) by = by.reversed()
     return items.filter { Opts.hidden || !it.name.startsWith(".") }
@@ -177,17 +199,18 @@ fun BrowserScreen() {
     val category = state.category
     val changes by Ops.changes.collectAsState()
     val adbOn by Adb.connected.collectAsState()
-    var items by remember { mutableStateOf(emptyList<Item>()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    var locked by remember { mutableStateOf(false) }
     var header by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(path, state.query, category, changes, adbOn) {
+    val loadKey = "$path|${category?.title}|${state.query}"
+    val listing = state.listings[loadKey]
+    val items = listing?.items ?: emptyList()
+    val error = listing?.error
+    val locked = listing?.locked == true
+
+    LaunchedEffect(loadKey, changes, adbOn) {
         if (state.query.isNotBlank()) delay(300)
-        loading = true
         val query = state.query
-        locked = withContext(Dispatchers.IO) { Engine.needsPrivilege(path) && Engine.privileged() == null }
+        val needsAccess = withContext(Dispatchers.IO) { Engine.needsPrivilege(path) && Engine.privileged() == null }
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 when {
@@ -199,16 +222,14 @@ fun BrowserScreen() {
                 }
             }
         }
-        items = result.getOrDefault(emptyList())
-        error = result.exceptionOrNull()?.message
-        loading = false
+        state.cache(loadKey, Listing(result.getOrDefault(emptyList()), result.exceptionOrNull()?.message, needsAccess))
     }
 
     // "Terbaru" sudah terurut dari Rust.
     // Kategori dikelompokkan per folder: cukup nama foldernya, isinya tampil setelah diketuk.
     val inCategory = category?.exts != null && state.query.isBlank()
     val grouped = inCategory && state.folder == null
-    val shown = when {
+    val shown = remember(items, Opts.sortBy, Opts.sortDesc, Opts.hidden, category, state.folder, grouped, inCategory) { when {
         category != null && category.exts == null -> items
         grouped -> {
             val (loose, nested) = sorted(items).partition { parentOf(it.path) == state.home }
@@ -217,9 +238,31 @@ fun BrowserScreen() {
         }
         inCategory -> sorted(items.filter { parentOf(it.path) == state.folder })
         else -> sorted(items)
-    }
+    } }
     // Baris folder kelompok tidak boleh dipilih, supaya folder aslinya tidak ikut terhapus.
-    val selectable = shown.filterNot { grouped && it.dir }
+    val selectable = remember(shown, grouped) { shown.filterNot { grouped && it.dir } }
+
+    val scrollKey = "${state.tab}|$loadKey|${state.folder}"
+    val saved = state.positions[scrollKey] ?: (0 to 0)
+    val listState = remember(scrollKey, Opts.grid) { LazyListState(saved.first, saved.second) }
+    val gridState = remember(scrollKey, Opts.grid) { LazyGridState(saved.first, saved.second) }
+    DisposableEffect(listState, gridState) {
+        val grid = Opts.grid
+        onDispose {
+            state.positions[scrollKey] = if (grid) gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+                else listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        }
+    }
+    var flash by remember { mutableStateOf<String?>(null) }
+    val reveal = state.reveal
+    LaunchedEffect(reveal, shown) {
+        val at = shown.indexOfFirst { it.path == reveal }
+        if (at < 0) return@LaunchedEffect
+        if (Opts.grid) gridState.scrollToItem(at) else listState.scrollToItem(at)
+        flash = reveal
+        state.reveal = null
+    }
+    LaunchedEffect(flash) { if (flash != null) { delay(2500); flash = null } }
     fun pick(item: Item) {
         if (grouped && item.dir) state.folder = item.path else state.toggle(item.path)
     }
@@ -261,38 +304,46 @@ fun BrowserScreen() {
     ) {
         Box(Modifier.fillMaxSize()) {
             val top = with(LocalDensity.current) { header.toDp() }
-            val padding = PaddingValues(top = top + 4.dp, bottom = 140.dp)
+            val padding = PaddingValues(top = top + 4.dp, bottom = 140.dp, end = 16.dp)
             Box(Modifier.fillMaxSize().hazeSource(haze)) {
                 Backdrop()
-                if (Opts.grid) {
-                    LazyVerticalGrid(GridCells.Adaptive(100.dp), Modifier.fillMaxSize(), contentPadding = padding) {
-                        items(shown, key = { it.path }) { f -> GridCell(f, { click(f) }, { pick(f) }) }
-                    }
-                } else {
-                    LazyColumn(Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp).fillMaxSize(), contentPadding = padding) {
-                        items(shown, key = { it.path }) { f ->
-                            Box(Modifier.animateItem()) { Tile({ click(f) }, { pick(f) }, f.path in state.selected) {
-                                FileIcon(f, 40.dp)
-                                val info = if (f.dir) fmtTime(f.time) else "${fmtSize(context, f.size)} · ${fmtTime(f.time)}"
-                                Label(if (f.link) "${f.name} (tautan)" else f.name,
-                                    if (!grouped && (category?.exts == null && category != null || state.query.isNotBlank()))
-                                        "$info · ${File(parentOf(f.path)).name}" else info)
-                                IconBtn("more", "Pilih") { pick(f) }
-                            } }
+                if (listing != null) key(scrollKey) {
+                    if (Opts.grid) {
+                        LazyVerticalGrid(GridCells.Adaptive(100.dp), Modifier.fillMaxSize(), gridState, contentPadding = padding) {
+                            items(shown, key = { it.path }) { f -> GridCell(f, f.path == flash, { click(f) }, { pick(f) }) }
+                        }
+                    } else {
+                        LazyColumn(Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp).fillMaxSize(), listState,
+                            contentPadding = padding) {
+                            items(shown, key = { it.path }) { f ->
+                                Tile({ click(f) }, { pick(f) }, f.path in state.selected || f.path == flash) {
+                                    FileIcon(f, 40.dp)
+                                    val info = remember(f) {
+                                        if (f.dir) fmtTime(f.time) else "${fmtSize(context, f.size)} · ${fmtTime(f.time)}"
+                                    }
+                                    Label(if (f.link) "${f.name} (tautan)" else f.name,
+                                        if (!grouped && (category?.exts == null && category != null || state.query.isNotBlank()))
+                                            "$info · ${File(parentOf(f.path)).name}" else info)
+                                    IconBtn("more", "Pilih") { pick(f) }
+                                }
+                            }
                         }
                     }
                 }
-                if (shown.isEmpty() && !loading) {
+                if (shown.isEmpty() && listing != null) {
                     Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (locked) "Folder ini dibatasi Android." else error ?: "Tidak ada file", textAlign = TextAlign.Center)
                         if (locked) Button({ Nav.go(Screen.Adb) }) { Text("Buka dengan ADB / root") }
                     }
                 }
-                if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
+                if (listing == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
 
             Header(Modifier.onSizeChanged { header = it.height }.statusBarsPadding().padding(8.dp).widthIn(max = 840.dp).glass(haze),
                 selectable) { scope.launch { drawer.open() } }
+
+            val side = Modifier.align(Alignment.CenterEnd).padding(top = top + 4.dp, bottom = 140.dp)
+            if (listing != null) { if (Opts.grid) FastScroller(gridState, side) else FastScroller(listState, side) }
 
             BottomBar(selectable, haze)
         }
@@ -301,9 +352,9 @@ fun BrowserScreen() {
 }
 
 @Composable
-private fun GridCell(item: Item, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun GridCell(item: Item, flash: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     Column(Modifier.padding(4.dp).clip(RoundedCornerShape(16.dp))
-        .background(cardColor(isDark(), item.path in BrowserState.selected))
+        .background(cardColor(isDark(), flash || item.path in BrowserState.selected))
         .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         FileIcon(item, 64.dp)
@@ -558,10 +609,14 @@ private fun BrowserDialogs() {
     when (val d = dialog) {
         null -> Unit
         is Dialog.NewName -> Ask(if (d.folder) "Folder baru" else "File baru", onDismiss = close) {
-            quick(if (d.folder) "mkdir" else "touch", listOf("${state.path.trimEnd('/')}/$it"))
+            val target = "${state.path.trimEnd('/')}/$it"
+            state.query = ""
+            state.searching = false
+            quick(if (d.folder) "mkdir" else "touch", listOf(target), target)
         }
         is Dialog.Rename -> Ask("Ganti nama", File(d.path).name, onDismiss = close) {
-            quick("rename", listOf(d.path, "${parentOf(d.path).trimEnd('/')}/$it"))
+            val target = "${parentOf(d.path).trimEnd('/')}/$it"
+            quick("rename", listOf(d.path, target), target)
             state.selected.clear()
         }
         is Dialog.BatchRename -> {

@@ -12,9 +12,27 @@ android {
     targetSdk = 35
     versionCode = 2
     versionName = "2.0"
-    ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
   }
   buildFeatures { compose = true }
+  buildTypes {
+    release {
+      // Build release jauh lebih mulus daripada debug untuk Compose.
+      isMinifyEnabled = true
+      isShrinkResources = true
+      // Ditandatangani kunci debug supaya langsung bisa dipasang; ganti untuk rilis publik.
+      signingConfig = signingConfigs.getByName("debug")
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    }
+  }
+  splits {
+    abi {
+      isEnable = true
+      reset()
+      include("arm64-v8a", "armeabi-v7a", "x86_64")
+      isUniversalApk = true
+    }
+  }
+  lint { checkReleaseBuilds = false }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17

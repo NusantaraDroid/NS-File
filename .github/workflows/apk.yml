@@ -11,15 +11,15 @@ jobs:
         with: { gradle-version: "8.9" }
       - name: Rust
         run: |
-          rustup target add aarch64-linux-android x86_64-linux-android
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
           cargo install cargo-ndk --locked
       - name: Tes core
         run: cargo test --manifest-path rust/Cargo.toml
       - name: Bangun native
         run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" sh rust/build.sh
       - name: Bangun APK
-        run: gradle assembleDebug
+        run: gradle assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: NSFile-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: NSFile-release
+          path: app/build/outputs/apk/release/*.apk

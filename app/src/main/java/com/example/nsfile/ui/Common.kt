@@ -71,10 +71,16 @@ object Opts {
     var sortBy by mutableIntStateOf(0)
     var sortDesc by mutableStateOf(false)
     var trash by mutableStateOf(true)
+    /** HP RAM kecil: blur dimatikan dan thumbnail dibatasi. */
+    var lowEnd = false
+        private set
 
     fun load(context: Context) {
         val p = Prefs(context.applicationContext)
         prefs = p
+        val manager = context.getSystemService(android.app.ActivityManager::class.java)!!
+        val memory = android.app.ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+        lowEnd = manager.isLowRamDevice || memory.totalMem < (4L shl 30)
         theme = p.theme
         hidden = p.showHidden
         grid = p.grid
@@ -163,9 +169,12 @@ fun share(context: Context, paths: List<String>) {
 }
 
 private object Thumbs {
-    val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+    val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8)
+        .coerceIn(8L shl 20, 32L shl 20).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
+
+    val io = Dispatchers.IO.limitedParallelism(if (Opts.lowEnd) 2 else 4)
 
     @Suppress("DEPRECATION")
     fun load(context: Context, item: Item): Bitmap? = runCatching {
@@ -197,8 +206,10 @@ fun FileIcon(item: Item, size: Dp) {
     val context = LocalContext.current
     val key = "${item.path}:${item.time}"
     val bitmap by produceState<Bitmap?>(Thumbs.cache.get(key), key) {
-        if (value == null && !item.dir) {
-            value = withContext(Dispatchers.IO) { Thumbs.load(context, item)?.also { Thumbs.cache.put(key, it) } }
+        if (value == null && !item.dir && (item.ext in IMAGE_EXT || item.ext in VIDEO_EXT || item.ext == "apk")) {
+            value = withContext(Thumbs.io) {
+                Thumbs.load(context, item)?.also { it.prepareToDraw(); Thumbs.cache.put(key, it) }
+            }
         }
     }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
@@ -242,8 +253,9 @@ fun Modifier.glass(haze: HazeState): Modifier {
     val dark = isDark()
     val shape = RoundedCornerShape(28.dp)
     return clip(shape)
-        .hazeEffect(haze, HazeStyle(backgroundColor = if (dark) Color(0xFF121212) else Color(0xFFF7F7F9),
-            tint = HazeTint(Color.White.copy(alpha = if (dark) .08f else .50f)), blurRadius = 32.dp, noiseFactor = .03f))
+        .then(if (Opts.lowEnd) Modifier.background(if (dark) Color(0xF21C1C1E) else Color(0xF2F7F7F9))
+        else Modifier.hazeEffect(haze, HazeStyle(backgroundColor = if (dark) Color(0xFF121212) else Color(0xFFF7F7F9),
+            tint = HazeTint(Color.White.copy(alpha = if (dark) .08f else .50f)), blurRadius = 32.dp, noiseFactor = .03f)))
         .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(.6f),
             Color.White.copy(.05f), Color.White.copy(.3f))), shape)
 }
