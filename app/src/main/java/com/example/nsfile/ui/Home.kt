@@ -27,10 +27,6 @@ private val homeScroll = ScrollState(0)
 private var sourcesOpen by mutableStateOf(true)
 
 private val BLUE = Color(0xFF0A74FF)
-private val GREEN = Color(0xFF12B83F)
-private val PURPLE = Color(0xFF7C4DFF)
-private val ORANGE = Color(0xFFFF8A2A)
-private val GRAY = Color(0xFF8E98A8)
 
 @Composable
 private fun Modifier.card(): Modifier {
@@ -113,14 +109,12 @@ fun HomeScreen() {
 
                     Heading("Akses cepat")
                     Tiles(listOf(
-                        Quick("terminal", BLUE, "ADB & Root", "Akses perangkat") { Nav.go(Screen.Adb) },
-                        Quick("pie", BLUE, "Analisis penyimpanan", "Ukuran & duplikat") { Nav.go(Screen.Analyzer) },
-                        Quick("cube", PURPLE, "Kelola aplikasi", "Cadangkan APK") { Nav.go(Screen.Apps) },
-                    ))
-                    Tiles(listOf(
-                        Quick("server", GREEN, "Server FTP", "Akses dari PC") { Nav.go(Screen.Ftp) },
-                        Quick("delete", ORANGE, "Tempat sampah", "Pulihkan file") { Nav.go(Screen.Trash) },
-                        Quick("gear", GRAY, "Pengaturan", "Preferensi aplikasi") { Nav.go(Screen.Options) },
+                        Quick("terminal", "ADB & root") { Nav.go(Screen.Adb) },
+                        Quick("pie", "Analisis") { Nav.go(Screen.Analyzer) },
+                        Quick("cube", "Aplikasi") { Nav.go(Screen.Apps) },
+                        Quick("server", "FTP") { Nav.go(Screen.Ftp) },
+                        Quick("delete", "Sampah") { Nav.go(Screen.Trash) },
+                        Quick("gear", "Pengaturan") { Nav.go(Screen.Options) },
                     ))
 
                     Heading("Kategori")
@@ -143,13 +137,13 @@ fun HomeScreen() {
                                 }
                         }
                         Column(Modifier.fillMaxWidth().card()) {
-                            Source("drive", BLUE, "Penyimpanan internal") { browse() }
-                            volumes.forEach { (name, dir) -> Source("drive", PURPLE, name) { browse(dir) } }
-                            Source("download", GREEN, "Unduhan") { browse("$home/Download") }
+                            Source("drive", "Penyimpanan internal") { browse() }
+                            volumes.forEach { (name, dir) -> Source("drive", name) { browse(dir) } }
+                            Source("download", "Unduhan") { browse("$home/Download") }
                             listOf("$home/Download/Bluetooth", "$home/Bluetooth").firstOrNull { File(it).isDirectory }
-                                ?.let { dir -> Source("bluetooth", BLUE, "Bluetooth") { browse(dir) } }
+                                ?.let { dir -> Source("bluetooth", "Bluetooth") { browse(dir) } }
                             remember(changes) { Prefs(context).bookmarks.sorted() }.forEach { m ->
-                                Source("folder", ORANGE, File(m).name.ifEmpty { "/" }) { browse(m) }
+                                Source("folder", File(m).name.ifEmpty { "/" }) { browse(m) }
                             }
                         }
                     }
@@ -168,32 +162,34 @@ fun HomeScreen() {
 private fun Heading(text: String) =
     Text(text, Modifier.padding(top = 8.dp, start = 4.dp), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
 
-private class Quick(val icon: String, val color: Color, val title: String, val info: String, val go: () -> Unit)
+private class Quick(val icon: String, val title: String, val go: () -> Unit)
 
 @Composable
 private fun Tiles(items: List<Quick>) {
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(10.dp)) {
-        items.forEach { q ->
-            Column(Modifier.weight(1f).fillMaxHeight().card().clickable(onClick = q.go).padding(6.dp, 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(ic(q.icon), null, Modifier.size(34.dp), tint = q.color)
-                Text(q.title, Modifier.padding(top = 10.dp, bottom = 4.dp), fontSize = 13.sp, lineHeight = 16.sp,
-                    fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
-                Text(q.info, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val color = BLUE
+    items.chunked(3).forEach { row ->
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(10.dp)) {
+            row.forEach { q ->
+                Column(Modifier.weight(1f).fillMaxHeight().card().clickable(onClick = q.go).padding(6.dp, 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(ic(q.icon), null, Modifier.size(28.dp), tint = color)
+                    Text(q.title, Modifier.padding(top = 8.dp), fontSize = 11.sp, lineHeight = 13.sp,
+                        fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 1)
+                }
             }
+            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
 
 @Composable
-private fun Source(icon: String, color: Color, label: String, go: () -> Unit) {
+private fun Source(icon: String, label: String, go: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = go).padding(16.dp, 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(color), Alignment.Center) {
-            Icon(ic(icon), null, Modifier.size(22.dp), tint = Color.White)
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(BLUE), Alignment.Center) {
+            Icon(ic(icon), null, Modifier.size(19.dp), tint = Color.White)
         }
-        Text(label, Modifier.weight(1f).padding(start = 16.dp), maxLines = 1)
-        Icon(ic("chevron"), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, Modifier.weight(1f).padding(start = 14.dp), maxLines = 1, fontSize = 14.sp)
+        Icon(ic("chevron"), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
