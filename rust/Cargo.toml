@@ -1,0 +1,29 @@
+[package]
+name = "nscore"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "nsd"
+path = "src/bin/nsd.rs"
+
+[dependencies]
+jni = "0.21"
+libc = "0.2"
+vt100 = "0.16"
+zip = { version = "2", default-features = false, features = ["deflate", "aes-crypto"] }
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+bzip2 = "0.6"
+lzma-rs = "0.3"
+sevenz-rust2 = { version = "0.20", default-features = false, features = ["aes256"] }
+md-5 = "0.10"
+sha1 = "0.10"
+sha2 = "0.10"
+
+[profile.release]
+lto = true
+strip = true

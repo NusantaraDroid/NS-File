@@ -1,0 +1,120 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+
+package com.example.nsfile.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.nsfile.adb.Adb
+import com.example.nsfile.core.*
+import com.example.nsfile.term.TermSession
+import com.example.nsfile.term.TerminalView
+import com.example.nsfile.term.Terminals
+
+object TerminalRequest {
+    var cwd: String? = null
+    var current by mutableIntStateOf(0)
+}
+
+private fun start(kind: Access, cwd: String) {
+    TerminalRequest.current = Terminals.open(kind, cwd).id
+}
+
+@Composable
+fun TerminalScreen() {
+    val context = LocalContext.current
+    val sessions by Terminals.sessions.collectAsState()
+    val adbOn by Adb.connected.collectAsState()
+    var view by remember { mutableStateOf<TerminalView?>(null) }
+    var ctrl by remember { mutableStateOf(false) }
+    var alt by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val cwd = TerminalRequest.cwd ?: BrowserState.path
+
+    // Sekali per kunjungan: buka sesi bila belum ada, atau bila diminta "terminal di sini".
+    LaunchedEffect(Unit) {
+        if (Terminals.sessions.value.isEmpty() || TerminalRequest.cwd != null && TerminalRequest.cwd != BrowserState.home) {
+            start(if (Adb.isConnected()) Access.ADB else Access.APP, cwd)
+        }
+        TerminalRequest.cwd = null
+    }
+
+    val session: TermSession? = sessions.find { it.id == TerminalRequest.current } ?: sessions.lastOrNull()
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0F2A))) {
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ Nav.back() }) { Text("‹", fontSize = 26.sp) }
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                        sessions.forEach { s ->
+                            TextButton({ TerminalRequest.current = s.id }) {
+                                Text("${s.kind.label} ${s.id}" + if (s === session) " ●" else "")
+                            }
+                        }
+                    }
+                    Box {
+                        TextButton({ menu = true }) { Text("+", fontSize = 22.sp) }
+                        DropdownMenu(menu, { menu = false }) {
+                            @Composable
+                            fun entry(label: String, enabled: Boolean, go: () -> Unit) =
+                                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; go() }, enabled = enabled)
+                            entry("Shell biasa", true) { start(Access.APP, cwd) }
+                            entry("Shell ADB", adbOn) { start(Access.ADB, cwd) }
+                            entry("Shell root", Engine.rootAllowed) { start(Access.ROOT, cwd) }
+                            entry("Atur ADB / root…", true) { Nav.go(Screen.Adb) }
+                        }
+                    }
+                    TextButton({ session?.let { Terminals.close(it) } }) { Text("✕") }
+                }
+                if (session != null) {
+                    val revision by session.revision.collectAsState()
+                    AndroidView(
+                        factory = { c ->
+                            TerminalView(c).also {
+                                view = it
+                                it.post { it.showKeyboard() }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        update = {
+                            it.session = session
+                            it.onModifiersUsed = { ctrl = false; alt = false }
+                            if (revision >= 0) it.invalidate()
+                        },
+                    )
+                } else {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Button({ start(Access.APP, cwd) }) { Text("Buka shell") }
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    @Composable
+                    fun key(label: String, go: () -> Unit, on: Boolean) {
+                        TextButton(go, contentPadding = PaddingValues(8.dp)) {
+                            Text(label, color = if (on) Color(0xFF86F0AE) else Color.White)
+                        }
+                    }
+                    key("ESC", { view?.key("ESC") }, false)
+                    key("TAB", { view?.key("TAB") }, false)
+                    key("CTRL", { ctrl = !ctrl; view?.ctrl = ctrl }, ctrl)
+                    key("ALT", { alt = !alt; view?.alt = alt }, alt)
+                    listOf("←" to "LEFT", "↓" to "DOWN", "↑" to "UP", "→" to "RIGHT", "HOME" to "HOME",
+                        "END" to "END", "PGUP" to "PGUP", "PGDN" to "PGDN").forEach { (label, name) ->
+                        key(label, { view?.key(name) }, false)
+                    }
+                    listOf("|", "/", "-", "~", ">", "&").forEach { ch -> key(ch, { view?.type(ch) }, false) }
+                    key("Tempel", { view?.paste() }, false)
+                    key("Salin layar", { view?.let { copyText(context, it.visibleText()) } }, false)
+                    key("⌨", { view?.showKeyboard() }, false)
+                }
+            }
+        }
+    }
+}

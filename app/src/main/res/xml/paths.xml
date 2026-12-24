@@ -1,0 +1,4 @@
+<paths>
+  <external-path name="s" path="."/>
+  <root-path name="volumes" path="storage/"/>
+</paths>

@@ -1,0 +1,653 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+
+package com.example.nsfile.ui
+
+import android.os.Environment
+import android.os.StatFs
+import android.os.storage.StorageManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import com.example.nsfile.adb.Adb
+import com.example.nsfile.core.*
+import dev.chrisbanes.haze.*
+import java.io.File
+import kotlinx.coroutines.*
+
+data class Clip(val paths: List<String>, val cut: Boolean)
+
+/** Tampilan kategori; exts null = file terbaru. */
+data class Category(val title: String, val exts: Set<String>?)
+
+val CATEGORIES = listOf(
+    Category("Terbaru", null), Category("Gambar", IMAGE_EXT), Category("Video", VIDEO_EXT),
+    Category("Audio", AUDIO_EXT), Category("Dokumen", DOC_EXT), Category("APK", setOf("apk", "apks", "xapk", "apkm")),
+    Category("Arsip", ARCHIVE_EXT),
+)
+
+object BrowserState {
+    val home: String = Environment.getExternalStorageDirectory().absolutePath
+    val tabs = mutableStateListOf(home)
+    var tab by mutableIntStateOf(0)
+    var category by mutableStateOf<Category?>(null)
+    var query by mutableStateOf("")
+    var searching by mutableStateOf(false)
+    val selected = mutableStateListOf<String>()
+    var clipboard by mutableStateOf<Clip?>(null)
+
+    val path: String get() = tabs[tab]
+
+    fun open(dir: String) {
+        tabs[tab] = dir
+        reset()
+    }
+
+    fun reset() {
+        category = null
+        query = ""
+        searching = false
+        selected.clear()
+    }
+
+    fun newTab(dir: String) {
+        tabs.add(dir)
+        tab = tabs.lastIndex
+        reset()
+    }
+
+    fun closeTab() {
+        if (tabs.size < 2) return
+        tabs.removeAt(tab)
+        tab = tab.coerceAtMost(tabs.lastIndex)
+        reset()
+    }
+
+    fun toggle(path: String) {
+        if (!selected.remove(path)) selected.add(path)
+    }
+}
+
+private sealed class Dialog {
+    data class NewName(val folder: Boolean) : Dialog()
+    data class Rename(val path: String) : Dialog()
+    data class BatchRename(val items: List<Item>) : Dialog()
+    data class Delete(val paths: List<String>) : Dialog()
+    data class Conflict(val names: String, val dest: String, val clip: Clip) : Dialog()
+    data class Compress(val paths: List<String>) : Dialog()
+    data class Password(val archive: String, val dest: String) : Dialog()
+    data class Properties(val item: Item) : Dialog()
+    data class Result(val title: String, val text: String) : Dialog()
+    data class Chmod(val item: Item) : Dialog()
+    data class Apk(val path: String) : Dialog()
+    data object Sort : Dialog()
+}
+
+private var dialog by mutableStateOf<Dialog?>(null)
+
+private fun parentOf(path: String) = File(path).parent ?: "/"
+
+private fun quick(cmd: String, args: List<String>) {
+    Ops.scope.launch {
+        val result = withContext(Dispatchers.IO) { runCatching { Engine.call(cmd, args) } }
+        result.onFailure { Ops.say(it.message ?: "Gagal") }
+        Ops.refresh()
+    }
+}
+
+private fun paste(dest: String, clip: Clip, policy: String) {
+    Ops.command(if (clip.cut) "Memindahkan" else "Menyalin", if (clip.cut) "move" else "copy",
+        listOf(dest, policy) + clip.paths) {
+        if (clip.cut) BrowserState.clipboard = null
+    }
+}
+
+private fun startPaste(dest: String) {
+    val clip = BrowserState.clipboard ?: return
+    Ops.scope.launch {
+        withContext(Dispatchers.IO) { runCatching { Engine.call("conflicts", listOf(dest) + clip.paths) } }
+            .onSuccess { if (it.isEmpty()) paste(dest, clip, "0") else dialog = Dialog.Conflict(it, dest, clip) }
+            .onFailure { Ops.say(it.message ?: "Gagal") }
+    }
+}
+
+fun extractArchive(archive: String, dest: String, password: String, needPassword: () -> Unit) {
+    var needed = false
+    Ops.run("Mengekstrak", { report ->
+        try {
+            Engine.call("extract", listOf(archive, dest, password), report)
+        } catch (e: NsException) {
+            if (e.message == "PASSWORD") needed = true else throw e
+        }
+    }) { if (needed) needPassword() else Ops.say("Selesai diekstrak") }
+}
+
+private fun extract(archive: String, dest: String, password: String = "") =
+    extractArchive(archive, dest, password) { dialog = Dialog.Password(archive, dest) }
+
+private fun delete(paths: List<String>, toTrash: Boolean) {
+    Ops.run(if (toTrash) "Memindahkan ke sampah" else "Menghapus", { report ->
+        if (toTrash) paths.groupBy { Engine.volumeRoot(it)!! }.forEach { (root, list) ->
+            Engine.call("trash", listOf(root) + list, report)
+        } else Engine.call("delete", paths, report)
+    }) { BrowserState.selected.clear() }
+}
+
+private fun sorted(items: List<Item>): List<Item> {
+    var by: Comparator<Item> = when (Opts.sortBy) {
+        1 -> compareBy { it.size }
+        2 -> compareBy { it.time }
+        3 -> compareBy<Item> { it.ext }.thenBy { it.name.lowercase() }
+        else -> compareBy { it.name.lowercase() }
+    }
+    if (Opts.sortDesc) by = by.reversed()
+    return items.filter { Opts.hidden || !it.name.startsWith(".") }
+        .sortedWith(compareByDescending<Item> { it.dir }.then(by))
+}
+
+@Composable
+fun BrowserScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val haze = remember { HazeState() }
+    val state = BrowserState
+    val path = state.path
+    val category = state.category
+    val changes by Ops.changes.collectAsState()
+    val adbOn by Adb.connected.collectAsState()
+    var items by remember { mutableStateOf(emptyList<Item>()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(false) }
+    var header by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(path, state.query, category, changes, adbOn) {
+        if (state.query.isNotBlank()) delay(300)
+        loading = true
+        val query = state.query
+        locked = withContext(Dispatchers.IO) { Engine.needsPrivilege(path) && Engine.privileged() == null }
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                when {
+                    category != null && category.exts == null -> parseItems(Engine.call("recent", listOf(state.home)))
+                    category != null -> parseItems(Engine.call("search",
+                        listOf(state.home, query, category.exts!!.joinToString(","), "0")))
+                    query.isNotBlank() -> parseItems(Engine.call("search", listOf(path, query, "", "0")))
+                    else -> Engine.list(path)
+                }
+            }
+        }
+        items = result.getOrDefault(emptyList())
+        error = result.exceptionOrNull()?.message
+        loading = false
+    }
+
+    // "Terbaru" sudah terurut dari Rust.
+    val shown = if (category != null && category.exts == null) items else sorted(items)
+
+    fun click(item: Item) {
+        when {
+            state.selected.isNotEmpty() -> state.toggle(item.path)
+            item.dir -> state.open(item.path)
+            item.ext == "apk" -> dialog = Dialog.Apk(item.path)
+            else -> {
+                val kind = kindFor(item.ext)
+                if (kind != null) Nav.go(Screen.Viewer(item.path, kind))
+                else scope.launch {
+                    withContext(Dispatchers.IO) { runCatching { Engine.materialize(item.path) } }
+                        .onSuccess { openExternal(context, it) }
+                        .onFailure { Ops.say(it.message ?: "Gagal membuka") }
+                }
+            }
+        }
+    }
+
+    BackHandler(drawer.isOpen || state.selected.isNotEmpty() || state.searching || category != null || path != state.home) {
+        when {
+            drawer.isOpen -> scope.launch { drawer.close() }
+            state.selected.isNotEmpty() -> state.selected.clear()
+            state.searching -> { state.searching = false; state.query = "" }
+            category != null -> state.category = null
+            else -> state.open(if (path == "/" || Engine.volumeRoot(path) == path) state.home else parentOf(path))
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        gesturesEnabled = drawer.isOpen,
+        drawerContent = { ModalDrawerSheet { DrawerContent { scope.launch { drawer.close() } } } },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            val top = with(LocalDensity.current) { header.toDp() }
+            val padding = PaddingValues(top = top + 4.dp, bottom = 140.dp)
+            Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                Backdrop()
+                if (Opts.grid) {
+                    LazyVerticalGrid(GridCells.Adaptive(100.dp), Modifier.fillMaxSize(), contentPadding = padding) {
+                        items(shown, key = { it.path }) { f -> GridCell(f, { click(f) }, { state.toggle(f.path) }) }
+                    }
+                } else {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+                        items(shown, key = { it.path }) { f ->
+                            Tile({ click(f) }, { state.toggle(f.path) }, f.path in state.selected) {
+                                FileIcon(f, 40.dp)
+                                val info = if (f.dir) fmtTime(f.time) else "${fmtSize(context, f.size)} · ${fmtTime(f.time)}"
+                                Label(if (f.link) "${f.name} ↪" else f.name,
+                                    if (category != null || state.query.isNotBlank()) "$info\n${parentOf(f.path)}" else info)
+                                TextButton({ state.toggle(f.path) }) { Text("⋮", fontSize = 20.sp) }
+                            }
+                        }
+                    }
+                }
+                if (shown.isEmpty() && !loading) {
+                    Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (locked) "Folder ini dibatasi Android." else error ?: "Tidak ada file", textAlign = TextAlign.Center)
+                        if (locked) Button({ Nav.go(Screen.Adb) }) { Text("Buka dengan ADB / root") }
+                    }
+                }
+                if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            }
+
+            Header(Modifier.onSizeChanged { header = it.height }.statusBarsPadding().padding(8.dp).glass(haze),
+                shown) { scope.launch { drawer.open() } }
+
+            Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)
+                .glass(haze).padding(4.dp).horizontalScroll(rememberScrollState())) {
+                BottomBar(shown)
+            }
+        }
+    }
+    BrowserDialogs()
+}
+
+@Composable
+private fun GridCell(item: Item, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Column(Modifier.padding(4.dp).clip(RoundedCornerShape(16.dp))
+        .background(cardColor(isDark(), item.path in BrowserState.selected))
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        FileIcon(item, 64.dp)
+        Text(item.name, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
+            textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun Header(modifier: Modifier, shown: List<Item>, openDrawer: () -> Unit) {
+    val state = BrowserState
+    var menu by remember { mutableStateOf(false) }
+    Column(modifier.padding(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(openDrawer) { Text("☰", fontSize = 22.sp) }
+            val title = when {
+                state.selected.isNotEmpty() -> "${state.selected.size} dipilih"
+                state.category != null -> state.category!!.title
+                state.path == state.home -> "Penyimpanan"
+                state.path == "/" -> "Root"
+                else -> File(state.path).name
+            }
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            TextButton({ state.searching = !state.searching; state.query = "" }) { Text("🔍") }
+            Box {
+                TextButton({ menu = true }) { Text("⋮", fontSize = 22.sp) }
+                DropdownMenu(menu, { menu = false }) {
+                    @Composable
+                    fun entry(label: String, go: () -> Unit) =
+                        DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; go() })
+                    entry("Folder baru") { dialog = Dialog.NewName(true) }
+                    entry("File baru") { dialog = Dialog.NewName(false) }
+                    entry("Pilih semua") { state.selected.clear(); state.selected.addAll(shown.map { it.path }) }
+                    entry("Urutkan…") { dialog = Dialog.Sort }
+                    entry(if (Opts.grid) "Tampilan daftar" else "Tampilan kotak") { Opts.grid = !Opts.grid; Opts.save() }
+                    entry(if (Opts.hidden) "Sembunyikan file tersembunyi" else "Tampilkan file tersembunyi") {
+                        Opts.hidden = !Opts.hidden; Opts.save()
+                    }
+                    entry("Tab baru") { state.newTab(state.path) }
+                    if (state.tabs.size > 1) entry("Tutup tab") { state.closeTab() }
+                    entry("Tandai folder ini") { bookmark(state.path) }
+                    entry("Terminal di sini") { openTerminalAt(state.path) }
+                    entry("Segarkan") { Ops.refresh() }
+                }
+            }
+        }
+        if (state.tabs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState())) {
+            state.tabs.forEachIndexed { i, dir ->
+                FilterChip(selected = i == state.tab, onClick = { state.tab = i; state.reset() },
+                    label = { Text(if (dir == state.home) "Penyimpanan" else File(dir).name.ifEmpty { "/" }) },
+                    modifier = Modifier.padding(end = 6.dp))
+            }
+        }
+        if (state.category == null) Row(Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically) {
+            val path = state.path
+            val base = if (path.startsWith(state.home)) state.home else "/"
+            var at = base
+            Text(if (base == "/") "/" else "Internal",
+                Modifier.clickable { state.open(base) }.padding(horizontal = 8.dp, vertical = 4.dp))
+            path.removePrefix(base).split('/').filter { it.isNotEmpty() }.forEach { part ->
+                at = at.trimEnd('/') + "/" + part
+                val target = at
+                Text("› $part", Modifier.clickable { state.open(target) }.padding(horizontal = 4.dp, vertical = 4.dp))
+            }
+        }
+        if (state.searching) OutlinedTextField(state.query, { state.query = it }, Modifier.fillMaxWidth(),
+            placeholder = { Text("Cari nama file") }, singleLine = true, shape = CircleShape)
+    }
+}
+
+private fun bookmark(path: String) {
+    val prefs = Prefs(Engine.app)
+    prefs.bookmarks = prefs.bookmarks + path
+    Ops.say("Ditandai")
+}
+
+@Composable
+private fun BottomBar(shown: List<Item>) {
+    val context = LocalContext.current
+    val state = BrowserState
+    var more by remember { mutableStateOf(false) }
+    val selected = state.selected.toList()
+    val clip = state.clipboard
+    if (selected.isNotEmpty()) {
+        TextButton({ state.clipboard = Clip(selected, false); state.selected.clear() }) { Text("Salin") }
+        TextButton({ state.clipboard = Clip(selected, true); state.selected.clear() }) { Text("Pindah") }
+        TextButton({ dialog = Dialog.Delete(selected) }) { Text("Hapus") }
+        TextButton({ share(context, selected) }) { Text("Bagikan") }
+        TextButton({ more = true }) { Text("Lainnya") }
+    } else {
+        if (clip != null) {
+            TextButton({ startPaste(state.path) }, enabled = state.category == null) { Text("Tempel (${clip.paths.size})") }
+            TextButton({ state.clipboard = null }) { Text("Batal") }
+        } else {
+            TextButton({ dialog = Dialog.NewName(true) }, enabled = state.category == null) { Text("+ Folder") }
+            TextButton({ dialog = Dialog.Sort }) { Text("Urutkan") }
+            TextButton({ openTerminalAt(state.path) }) { Text("Terminal") }
+        }
+    }
+    if (more && selected.isNotEmpty()) {
+        val single = if (selected.size == 1) shown.find { it.path == selected[0] } else null
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        actions += "Pilih semua" to { state.selected.clear(); state.selected.addAll(shown.map { it.path }); Unit }
+        if (single != null) {
+            actions += "Ganti nama" to { dialog = Dialog.Rename(single.path) }
+            actions += "Properti & checksum" to { dialog = Dialog.Properties(single) }
+            if (single.dir) {
+                actions += "Buka di tab baru" to { state.newTab(single.path) }
+                actions += "Tandai" to { bookmark(single.path); state.selected.clear() }
+                actions += "Terminal di sini" to { openTerminalAt(single.path) }
+            } else {
+                actions += "Buka dengan aplikasi lain" to {
+                    Ops.scope.launch {
+                        withContext(Dispatchers.IO) { runCatching { Engine.materialize(single.path) } }
+                            .onSuccess { openExternal(context, it) }
+                            .onFailure { Ops.say(it.message ?: "Gagal") }
+                    }
+                    Unit
+                }
+                actions += "Buka sebagai teks" to { Nav.go(Screen.Viewer(single.path, Kind.TEXT)) }
+                actions += "Buka sebagai hex" to { Nav.go(Screen.Viewer(single.path, Kind.HEX)) }
+                if (single.ext in ARCHIVE_EXT || single.ext == "apk") {
+                    actions += "Ekstrak di sini" to { extract(single.path, parentOf(single.path)); state.selected.clear() }
+                }
+            }
+        } else {
+            actions += "Ganti nama massal" to { dialog = Dialog.BatchRename(shown.filter { it.path in selected }) }
+        }
+        actions += "Kompres ke ZIP" to { dialog = Dialog.Compress(selected) }
+        actions += "Salin path" to { copyText(context, selected.joinToString("\n")) }
+        Menu("${selected.size} item", actions) { more = false }
+    }
+}
+
+fun openTerminalAt(path: String) {
+    TerminalRequest.cwd = path
+    Nav.go(Screen.Terminal)
+}
+
+@Composable
+private fun DrawerContent(close: () -> Unit) {
+    val context = LocalContext.current
+    val state = BrowserState
+    val changes by Ops.changes.collectAsState()
+    val volumes = remember(changes) {
+        context.getSystemService(StorageManager::class.java)!!.storageVolumes.mapNotNull { v ->
+            v.directory?.let { dir ->
+                val free = runCatching { StatFs(dir.path) }.getOrNull()
+                val space = free?.let { " · sisa ${fmtSize(context, it.availableBytes)} / ${fmtSize(context, it.totalBytes)}" }
+                v.getDescription(context) + (space ?: "") to dir.absolutePath
+            }
+        }
+    }
+    val marks = remember(changes) { Prefs(context).bookmarks.sorted() }
+
+    @Composable
+    fun entry(label: String, go: () -> Unit) =
+        NavigationDrawerItem(label = { Text(label) }, selected = false, onClick = { close(); go() })
+
+    @Composable
+    fun heading(text: String) = Text(text, Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp),
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+
+    LazyColumn(Modifier.fillMaxHeight()) {
+        item {
+            heading("Penyimpanan")
+            volumes.forEach { (label, dir) -> entry("💾 $label") { state.open(dir) } }
+            listOf("Download" to "Unduhan", "DCIM" to "Kamera", "Pictures" to "Gambar", "Documents" to "Dokumen",
+                "Music" to "Musik", "Movies" to "Film").forEach { (dir, label) ->
+                entry("📂 $label") { state.open("${state.home}/$dir") }
+            }
+            heading("Kategori")
+            CATEGORIES.forEach { c -> entry("🏷️ ${c.title}") { state.reset(); state.category = c } }
+            heading("Folder terbatas")
+            entry("🔒 Android/data") { state.open("${state.home}/Android/data") }
+            entry("🔒 Android/obb") { state.open("${state.home}/Android/obb") }
+            entry("🔒 Root ( / )") { state.open("/") }
+            if (marks.isNotEmpty()) heading("Penanda (tekan lama untuk hapus)")
+            marks.forEach { m ->
+                Text("⭐ ${File(m).name.ifEmpty { "/" }}", Modifier.fillMaxWidth().combinedClickable(
+                    onClick = { close(); state.open(m) },
+                    onLongClick = {
+                        val p = Prefs(context)
+                        p.bookmarks = p.bookmarks - m
+                        Ops.refresh()
+                    }).padding(28.dp, 14.dp))
+            }
+            heading("Alat")
+            entry("🗑️ Tempat sampah") { Nav.go(Screen.Trash) }
+            entry("📊 Analisis penyimpanan") { Nav.go(Screen.Analyzer) }
+            entry("📱 Aplikasi") { Nav.go(Screen.Apps) }
+            entry("🌐 Server FTP") { Nav.go(Screen.Ftp) }
+            entry(">_ Terminal") { openTerminalAt(state.path) }
+            entry("🔌 Akses ADB / root") { Nav.go(Screen.Adb) }
+            entry("⚙️ Pengaturan") { Nav.go(Screen.Options) }
+        }
+    }
+}
+
+private fun batchName(item: Item, find: String, replace: String, pattern: String, n: Int): String {
+    val dot = if (item.dir) -1 else item.name.lastIndexOf('.')
+    val name = if (dot > 0) item.name.substring(0, dot) else item.name
+    val ext = if (dot > 0) item.name.substring(dot) else ""
+    val base = if (find.isEmpty()) name else name.replace(find, replace)
+    return pattern.replace("{nama}", base).replace("{n}", n.toString()) + ext
+}
+
+@Composable
+private fun BrowserDialogs() {
+    val context = LocalContext.current
+    val state = BrowserState
+    val close = { dialog = null }
+    when (val d = dialog) {
+        null -> Unit
+        is Dialog.NewName -> Ask(if (d.folder) "Folder baru" else "File baru", onDismiss = close) {
+            quick(if (d.folder) "mkdir" else "touch", listOf("${state.path.trimEnd('/')}/$it"))
+        }
+        is Dialog.Rename -> Ask("Ganti nama", File(d.path).name, onDismiss = close) {
+            quick("rename", listOf(d.path, "${parentOf(d.path).trimEnd('/')}/$it"))
+            state.selected.clear()
+        }
+        is Dialog.BatchRename -> {
+            var find by remember { mutableStateOf("") }
+            var replace by remember { mutableStateOf("") }
+            var pattern by remember { mutableStateOf("{nama}") }
+            val names = d.items.mapIndexed { i, f -> batchName(f, find, replace, pattern, i + 1) }
+            val targets = d.items.zip(names).map { (f, n) -> "${parentOf(f.path).trimEnd('/')}/$n" }
+            val ok = names.all { it.isNotBlank() && '/' !in it && it != "." && it != ".." } &&
+                targets.toSet().size == targets.size
+            AlertDialog(onDismissRequest = close, title = { Text("Ganti nama ${d.items.size} item") },
+                text = {
+                    Column {
+                        OutlinedTextField(find, { find = it }, label = { Text("Cari") }, singleLine = true)
+                        OutlinedTextField(replace, { replace = it }, label = { Text("Ganti dengan") }, singleLine = true)
+                        OutlinedTextField(pattern, { pattern = it }, label = { Text("Pola: {nama} {n}") }, singleLine = true)
+                        Text(names.take(3).joinToString("\n") + if (ok) "" else "\n(nama bentrok / tidak valid)")
+                    }
+                },
+                confirmButton = {
+                    TextButton({
+                        close()
+                        state.selected.clear()
+                        Ops.run("Mengganti nama", { report ->
+                            d.items.zip(targets).forEachIndexed { i, (f, to) ->
+                                if (Ops.cancelled) return@forEachIndexed
+                                if (f.path != to) Engine.call("rename", listOf(f.path, to))
+                                report(Progress(i + 1L, d.items.size.toLong(), f.name))
+                            }
+                        })
+                    }, enabled = ok) { Text("Ganti") }
+                },
+                dismissButton = { TextButton(close) { Text("Batal") } })
+        }
+        is Dialog.Delete -> {
+            val canTrash = d.paths.all { Engine.volumeRoot(it) != null && "/.NsTrash/" !in it }
+            var toTrash by remember { mutableStateOf(Opts.trash) }
+            AlertDialog(onDismissRequest = close, title = { Text("Hapus ${d.paths.size} item?") },
+                text = {
+                    Column {
+                        Text(d.paths.take(5).joinToString("\n") { File(it).name })
+                        if (canTrash) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(toTrash, { toTrash = it })
+                            Text("Pindahkan ke tempat sampah")
+                        }
+                        if (!canTrash || !toTrash) Text("Dihapus permanen.", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                confirmButton = { TextButton({ close(); delete(d.paths, canTrash && toTrash) }) { Text("Hapus") } },
+                dismissButton = { TextButton(close) { Text("Batal") } })
+        }
+        is Dialog.Conflict -> Menu("Sudah ada: " + d.names.split('\u001e').let {
+            it.take(3).joinToString() + if (it.size > 3) " (+${it.size - 3})" else ""
+        }, listOf(
+            "Timpa" to { paste(d.dest, d.clip, "1") },
+            "Lewati yang sudah ada" to { paste(d.dest, d.clip, "2") },
+            "Simpan keduanya" to { paste(d.dest, d.clip, "3") },
+        ), close)
+        is Dialog.Compress -> {
+            var name by remember { mutableStateOf(File(d.paths.first()).nameWithoutExtension + ".zip") }
+            var password by remember { mutableStateOf("") }
+            val dest = if (state.category == null) state.path else parentOf(d.paths.first())
+            AlertDialog(onDismissRequest = close, title = { Text("Kompres ZIP") },
+                text = {
+                    Column {
+                        OutlinedTextField(name, { name = it }, label = { Text("Nama") }, singleLine = true)
+                        OutlinedTextField(password, { password = it }, label = { Text("Password AES (opsional)") },
+                            singleLine = true)
+                    }
+                },
+                confirmButton = {
+                    TextButton({
+                        close()
+                        Ops.command("Mengompres", "zip", listOf("${dest.trimEnd('/')}/$name", password) + d.paths) {
+                            state.selected.clear()
+                        }
+                    }, enabled = name.isNotBlank() && '/' !in name) { Text("Buat") }
+                },
+                dismissButton = { TextButton(close) { Text("Batal") } })
+        }
+        is Dialog.Password -> Ask("Password arsip", secret = true, valid = { it.isNotEmpty() }, onDismiss = close) {
+            extract(d.archive, d.dest, it)
+        }
+        is Dialog.Properties -> {
+            val f = d.item
+            val stat by produceState<List<String>?>(null, f.path) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching { Engine.call("stat", listOf(f.path)).split('\u001f') }.getOrNull()
+                }
+            }
+            val details = stat?.let { s ->
+                "Lokasi: ${parentOf(f.path)}\n" +
+                    "Ukuran: ${fmtSize(context, s[2].toLong())} (${s[2]} byte)\n" +
+                    (if (f.dir) "Isi: ${s[0]} file, ${(s[1].toLong() - 1).coerceAtLeast(0)} folder\n" else "") +
+                    "Diubah: ${fmtTime(f.time)}\nIzin: ${s[3]}\nUID/GID: ${s[4]}/${s[5]}" +
+                    (if (f.link) "\nSymlink" else "")
+            } ?: "Menghitung…"
+            Info(f.name, details, close) {
+                if (!f.dir) TextButton({
+                    close()
+                    Ops.command("Menghitung checksum", "hash", listOf(f.path)) {
+                        val h = it.split('\u001f')
+                        dialog = Dialog.Result("Checksum ${f.name}", "MD5\n${h[0]}\n\nSHA-1\n${h[1]}\n\nSHA-256\n${h[2]}")
+                    }
+                }) { Text("Hitung MD5 / SHA") }
+                if (!f.path.startsWith("/storage/")) TextButton({ dialog = Dialog.Chmod(f) }) { Text("Ubah izin (chmod)") }
+            }
+        }
+        is Dialog.Result -> Info(d.title, d.text, close)
+        is Dialog.Chmod -> Ask("Izin oktal, mis. 644", d.item.mode.toString(8),
+            valid = { it.matches(Regex("[0-7]{3,4}")) }, onDismiss = close) {
+            quick("chmod", listOf(it, d.item.path))
+        }
+        is Dialog.Apk -> ApkDialog(d.path, close) { extract(d.path, parentOf(d.path)) }
+        Dialog.Sort -> Menu("Urutkan", listOf("Nama", "Ukuran", "Tanggal", "Jenis").mapIndexed { i, label ->
+            val mark = if (Opts.sortBy == i) (if (Opts.sortDesc) " ↓" else " ↑") else ""
+            (label + mark) to {
+                Opts.sortDesc = if (Opts.sortBy == i) !Opts.sortDesc else false
+                Opts.sortBy = i
+                Opts.save()
+            }
+        }, close)
+    }
+}
+
+@Composable
+private fun ApkDialog(path: String, close: () -> Unit, explore: () -> Unit) {
+    val context = LocalContext.current
+    val loaded by produceState<Pair<File?, String>>(null to "Membaca APK…", path) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val file = Engine.materialize(path)
+                val pm = context.packageManager
+                val info = pm.getPackageArchiveInfo(file.path, 0)
+                val app = info?.applicationInfo
+                val text = if (info == null || app == null) "APK tidak bisa dibaca" else {
+                    app.sourceDir = file.path
+                    app.publicSourceDir = file.path
+                    "${app.loadLabel(pm)}\n${info.packageName}\nVersi ${info.versionName} (${info.longVersionCode})\n" +
+                        "minSdk ${app.minSdkVersion}, targetSdk ${app.targetSdkVersion}\n${fmtSize(context, file.length())}"
+                }
+                file as File? to text
+            }.getOrElse { null to (it.message ?: "Gagal") }
+        }
+    }
+    Info(File(path).name, loaded.second, close) {
+        val file = loaded.first
+        if (file != null) {
+            TextButton({ close(); openExternal(context, file) }) { Text("Pasang") }
+            TextButton({ close(); explore() }) { Text("Ekstrak isinya") }
+        }
+    }
+}
