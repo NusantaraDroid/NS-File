@@ -26,7 +26,7 @@ import kotlinx.coroutines.*
 private val homeScroll = ScrollState(0)
 private var sourcesOpen by mutableStateOf(true)
 
-private val BLUE = Color(0xFF0A74FF)
+private val GRAY = Color(0xFF9AA5B5)
 
 @Composable
 private fun Modifier.card(): Modifier {
@@ -93,7 +93,7 @@ fun HomeScreen() {
                         val free = space?.second ?: 0L
                         fun size(b: Long) = if (space == null) "…" else Formatter.formatFileSize(context, b)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(ic("folder"), null, Modifier.size(48.dp), tint = BLUE)
+                            Icon(ic("folder"), null, Modifier.size(48.dp), tint = GRAY)
                             Column(Modifier.padding(start = 16.dp)) {
                                 Text("Penyimpanan")
                                 Text(size(total - free), fontSize = 30.sp, fontWeight = FontWeight.Bold)
@@ -103,7 +103,7 @@ fun HomeScreen() {
                         LinearProgressIndicator(
                             { if (total > 0) ((total - free).toFloat() / total).coerceIn(0f, 1f) else 0f },
                             Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp).height(8.dp),
-                            color = BLUE, drawStopIndicator = {}, gapSize = 0.dp)
+                            color = GRAY, drawStopIndicator = {}, gapSize = 0.dp)
                         Text("${size(free)} tersedia", color = muted, fontSize = 13.sp)
                     }
 
@@ -166,7 +166,7 @@ private class Quick(val icon: String, val title: String, val go: () -> Unit)
 
 @Composable
 private fun Tiles(items: List<Quick>) {
-    val color = BLUE
+    val color = GRAY
     items.chunked(3).forEach { row ->
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(10.dp)) {
             row.forEach { q ->
@@ -186,7 +186,7 @@ private fun Tiles(items: List<Quick>) {
 private fun Source(icon: String, label: String, go: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = go).padding(16.dp, 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(BLUE), Alignment.Center) {
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(GRAY), Alignment.Center) {
             Icon(ic(icon), null, Modifier.size(19.dp), tint = Color.White)
         }
         Text(label, Modifier.weight(1f).padding(start = 14.dp), maxLines = 1, fontSize = 14.sp)
