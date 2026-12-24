@@ -101,8 +101,8 @@ fun AnalyzerScreen() {
     val total = cats.sumOf { it[2].toLong() }.coerceAtLeast(1)
 
     fun open(path: String) {
-        BrowserState.open(File(path).parent ?: "/")
-        Nav.home()
+        BrowserState.enter(File(path).parent ?: "/")
+        Nav.browse()
     }
 
     @Composable

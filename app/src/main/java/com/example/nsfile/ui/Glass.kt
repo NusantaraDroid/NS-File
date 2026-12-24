@@ -10,6 +10,14 @@ import androidx.compose.ui.graphics.vector.*
 import androidx.compose.ui.unit.*
 
 val PATHS = mapOf(
+    "home" to "M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z",
+    "pie" to "M11,2.05V13h10.95C21.45,18 17.2,22 12,22 6.48,22 2,17.52 2,12 2,6.81 6,2.55 11,2.05zM13,2.05V11h8.95C21.47,6.28 17.72,2.53 13,2.05z",
+    "cube" to "M12,2l9,5 -9,5 -9,-5zM3,8.7l8.4,4.7v8.9L3,17.6zM21,8.7l-8.4,4.7v8.9l8.4,-4.7z",
+    "server" to "M3,3h18v8H3zM6,6v2h2V6zM3,13h18v8H3zM6,16v2h2v-2z",
+    "gear" to "M10,2h4l.5,2.7 1.8,.8 2.3,-1.6 2.8,2.8 -1.6,2.3 .8,1.8 2.7,.5v4l-2.7,.5 -.8,1.8 1.6,2.3 -2.8,2.8 -2.3,-1.6 -1.8,.8 -.5,2.7h-4l-.5,-2.7 -1.8,-.8 -2.3,1.6 -2.8,-2.8 1.6,-2.3 -.8,-1.8 -2.7,-.5v-4l2.7,-.5 .8,-1.8 -1.6,-2.3 2.8,-2.8 2.3,1.6 1.8,-.8zM12,8.5a3.5,3.5 0 1 0 0,7 3.5,3.5 0 1 0 0,-7z",
+    "drive" to "M4,2h16v20H4zM6,4v12h12V4zM9,18v2h6v-2z",
+    "download" to "M19,9h-4V3H9v6H5l7,7zM5,18h14v2H5z",
+    "bluetooth" to "M17.7,7.7L12,2h-1v7.6L6.4,5 5,6.4 10.6,12 5,17.6 6.4,19 11,14.4V22h1l5.7,-5.7 -4.3,-4.3zM13,5.8l1.9,1.9L13,9.6zM14.9,16.3L13,18.2v-3.8z",
     "undo" to "M12.5,8C9.85,8 7.45,9 5.6,10.6L2,7v9h9l-3.6,-3.6c1.4,-1.2 3.1,-1.9 5.1,-1.9 3.5,0 6.5,2.3 7.6,5.5l2.4,-.8C21.1,11 17.2,8 12.5,8z",
     "redo" to "M11.5,8c2.65,0 5.05,1 6.9,2.6L22,7v9h-9l3.6,-3.6c-1.4,-1.2 -3.1,-1.9 -5.1,-1.9 -3.5,0 -6.5,2.3 -7.6,5.5l-2.4,-.8C2.9,11 6.8,8 11.5,8z",
     "save" to "M17,3H5a2,2 0 0 0 -2,2v14a2,2 0 0 0 2,2h14a2,2 0 0 0 2,-2V7zM12,19a3,3 0 1 1 0,-6 3,3 0 0 1 0,6zM15,9H5V5h10z",
@@ -45,7 +53,7 @@ private val icons = HashMap<String, ImageVector>()
 fun ic(name: String): ImageVector = icons.getOrPut(name) {
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
         pathData = addPathNodes(PATHS.getValue(name)),
-        pathFillType = if (name == "keyboard" || name == "eye" || name == "info") PathFillType.EvenOdd else PathFillType.NonZero,
+        pathFillType = if (name in setOf("server", "gear", "drive", "bluetooth") || name == "keyboard" || name == "eye" || name == "info") PathFillType.EvenOdd else PathFillType.NonZero,
         fill = SolidColor(Color.Black),
     ).build()
 }

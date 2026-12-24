@@ -42,6 +42,7 @@ import kotlinx.coroutines.*
 enum class Kind { TEXT, IMAGE, MEDIA, PDF, HEX, ARCHIVE }
 
 sealed class Screen {
+    data object Home : Screen()
     data object Browser : Screen()
     data object Terminal : Screen()
     data object Adb : Screen()
@@ -55,11 +56,13 @@ sealed class Screen {
 }
 
 object Nav {
-    val stack = mutableStateListOf<Screen>(Screen.Browser)
+    val stack = mutableStateListOf<Screen>(Screen.Home)
     fun go(screen: Screen) { stack.add(screen) }
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun replace(screen: Screen) { stack[stack.lastIndex] = screen }
     fun home() { while (stack.size > 1) back() }
+    /** Kembali ke beranda lalu buka penjelajah file. */
+    fun browse() { home(); go(Screen.Browser) }
 }
 
 /** Pengaturan yang langsung memengaruhi tampilan. */
@@ -202,7 +205,7 @@ private object Thumbs {
 }
 
 @Composable
-fun FileIcon(item: Item, size: Dp) {
+fun FileIcon(item: Item, size: Dp, plain: Boolean = false) {
     val context = LocalContext.current
     val key = "${item.path}:${item.time}"
     val bitmap by produceState<Bitmap?>(Thumbs.cache.get(key), key) {
@@ -219,8 +222,8 @@ fun FileIcon(item: Item, size: Dp) {
         else if (!item.dir && langOf(item.path.substringAfterLast('/')) != null)
             Badge(langOf(item.path.substringAfterLast('/'))!!, size)
         else Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
-            Icon(ic(iconName(item)), null, Modifier.size(size * .58f), tint = MaterialTheme.colorScheme.primary)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (plain) 0f else .16f)), contentAlignment = Alignment.Center) {
+            Icon(ic(iconName(item)), null, Modifier.size(size * if (plain) .82f else .58f), tint = MaterialTheme.colorScheme.primary)
         }
     }
 }

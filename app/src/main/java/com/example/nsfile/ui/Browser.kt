@@ -18,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -73,6 +74,21 @@ object BrowserState {
     var clipboard by mutableStateOf<Clip?>(null)
 
     val path: String get() = tabs[tab]
+
+    /** Titik masuk dari beranda: tombol kembali di sini pulang ke beranda. */
+    private var entry = home
+    private var entryCategory: Category? = null
+
+    fun enter(dir: String, from: Category? = null) {
+        open(dir)
+        category = from
+        entry = dir
+        entryCategory = from
+    }
+
+    val atEntry: Boolean
+        get() = folder == null && category == entryCategory &&
+            (category != null || path == entry || path == home)
 
     fun open(dir: String) {
         tabs[tab] = dir
@@ -286,14 +302,15 @@ fun BrowserScreen() {
         }
     }
 
-    BackHandler(drawer.isOpen || state.selected.isNotEmpty() || state.searching || category != null || path != state.home) {
+    BackHandler(drawer.isOpen || state.selected.isNotEmpty() || state.searching || !state.atEntry) {
         when {
             drawer.isOpen -> scope.launch { drawer.close() }
             state.selected.isNotEmpty() -> state.selected.clear()
             state.searching -> { state.searching = false; state.query = "" }
             state.folder != null -> state.folder = null
             category != null -> state.category = null
-            else -> state.open(if (path == "/" || Engine.volumeRoot(path) == path) state.home else parentOf(path))
+            path != state.home -> state.open(if (path == "/" || Engine.volumeRoot(path) == path) state.home else parentOf(path))
+            else -> Nav.back()
         }
     }
 
@@ -316,12 +333,12 @@ fun BrowserScreen() {
                         LazyColumn(Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp).fillMaxSize(), listState,
                             contentPadding = padding) {
                             items(shown, key = { it.path }) { f ->
-                                Tile({ click(f) }, { pick(f) }, f.path in state.selected || f.path == flash) {
-                                    FileIcon(f, 40.dp)
+                                FileRow({ click(f) }, { pick(f) }, f.path in state.selected || f.path == flash) {
+                                    FileIcon(f, 36.dp, plain = true)
                                     val info = remember(f) {
                                         if (f.dir) fmtTime(f.time) else "${fmtSize(context, f.size)} · ${fmtTime(f.time)}"
                                     }
-                                    Label(if (f.link) "${f.name} (tautan)" else f.name,
+                                    RowText(if (f.link) "${f.name} (tautan)" else f.name,
                                         if (!grouped && (category?.exts == null && category != null || state.query.isNotBlank()))
                                             "$info · ${File(parentOf(f.path)).name}" else info)
                                     IconBtn("more", "Pilih") { pick(f) }
@@ -351,13 +368,35 @@ fun BrowserScreen() {
     BrowserDialogs()
 }
 
+/** Baris daftar ringkas: tanpa kapsul, hanya garis pemisah yang mulai sejajar teks. */
+@Composable
+private fun FileRow(onClick: () -> Unit, onLongClick: () -> Unit, selected: Boolean, content: @Composable RowScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth()
+        .background(if (selected) cardColor(isDark(), true) else Color.Transparent)
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, content = content)
+        HorizontalDivider(Modifier.padding(start = 64.dp), thickness = .5.dp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = .14f))
+    }
+}
+
+@Composable
+private fun RowScope.RowText(title: String, subtitle: String) {
+    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, lineHeight = 20.sp)
+        Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, lineHeight = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 private fun GridCell(item: Item, flash: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     Column(Modifier.padding(4.dp).clip(RoundedCornerShape(16.dp))
-        .background(cardColor(isDark(), flash || item.path in BrowserState.selected))
+        .background(if (flash || item.path in BrowserState.selected) cardColor(isDark(), true) else Color.Transparent)
         .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        FileIcon(item, 64.dp)
+        FileIcon(item, 56.dp, plain = true)
         Text(item.name, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
             textAlign = TextAlign.Center)
     }
@@ -555,6 +594,7 @@ private fun DrawerContent(close: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxHeight()) {
         item {
+            entry("Beranda", "home") { Nav.home() }
             heading("Penyimpanan")
             volumes.forEach { (label, dir) -> entry(label) { state.open(dir) } }
             listOf("Download" to "Unduhan", "DCIM" to "Kamera", "Pictures" to "Gambar", "Documents" to "Dokumen",

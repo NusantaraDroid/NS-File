@@ -70,6 +70,7 @@ private fun App() {
     BackHandler(Nav.stack.size > 1) { Nav.back() }
 
     androidx.compose.animation.Crossfade(Nav.stack.last(), label = "layar") { screen -> when (screen) {
+        Screen.Home -> HomeScreen()
         Screen.Browser -> BrowserScreen()
         Screen.Terminal -> TerminalScreen()
         Screen.Adb -> AdbScreen()
