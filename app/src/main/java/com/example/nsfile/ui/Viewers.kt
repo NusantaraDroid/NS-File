@@ -57,9 +57,9 @@ fun ViewerScreen(screen: Screen.Viewer) {
     }
 }
 
-private class Loaded(val text: String, val editable: Boolean, val note: String)
+class Loaded(val text: String, val editable: Boolean, val note: String)
 
-private fun readText(file: File): Loaded? {
+fun readText(file: File): Loaded? {
     val limit = 1_500_000
     val bytes = file.inputStream().use { input -> // readNBytes baru ada di Android 13
         val buf = ByteArray(minOf(file.length(), limit + 1L).toInt().coerceAtLeast(4096))
@@ -85,7 +85,7 @@ private fun readText(file: File): Loaded? {
     return Loaded(strict ?: String(bytes, Charsets.UTF_8), note.isEmpty(), note)
 }
 
-private fun save(origin: String, file: File, text: String) {
+fun save(origin: String, file: File, text: String) {
     if (!Engine.needsPrivilege(origin)) {
         // Tulis ke file sementara lalu rename, supaya isi lama tidak hilang bila gagal.
         val tmp = File(file.parentFile, ".nsfile-save-${System.nanoTime()}")
@@ -102,47 +102,6 @@ private fun save(origin: String, file: File, text: String) {
         Engine.call("copy", listOf(File(origin).parent ?: "/", "1", staged.path))
         if (mode != null) runCatching { Engine.call("chmod", listOf(mode, origin)) }
     }
-}
-
-@Composable
-private fun TextViewer(origin: String, file: File) {
-    val loaded by produceState<Result<Loaded?>?>(null, file) {
-        value = withContext(Dispatchers.IO) { runCatching { readText(file) } }
-    }
-    var text by remember { mutableStateOf<String?>(null) }
-    var dirty by remember { mutableStateOf(false) }
-    var leaving by remember { mutableStateOf(false) }
-    val content = loaded?.getOrNull()
-    LaunchedEffect(loaded) {
-        val r = loaded ?: return@LaunchedEffect
-        if (r.isSuccess && r.getOrNull() == null) Nav.replace(Screen.Viewer(origin, Kind.HEX))
-        text = r.getOrNull()?.text
-    }
-    BackHandler(dirty) { leaving = true }
-    Page(File(origin).name, actions = {
-        if (dirty) TextButton({
-            val value = text ?: return@TextButton
-            Ops.run("Menyimpan", { save(origin, file, value) }) {
-                dirty = false
-                Ops.say("Tersimpan")
-            }
-        }) { Text("Simpan") }
-    }, onBack = { if (dirty) leaving = true else Nav.back() }) {
-        val style = TextStyle(color = LocalContentColor.current, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
-        val current = text
-        when {
-            content == null || current == null -> Text(loaded?.exceptionOrNull()?.message ?: "Membaca…", Modifier.padding(16.dp))
-            content.editable -> BasicTextField(current, { text = it; dirty = true },
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
-                textStyle = style, cursorBrush = SolidColor(LocalContentColor.current))
-            else -> {
-                Text(content.note, Modifier.padding(horizontal = 12.dp))
-                val lines = remember(current) { current.lines().flatMap { it.chunked(2000).ifEmpty { listOf("") } } }
-                LazyColumn(Modifier.weight(1f).padding(12.dp)) { items(lines) { Text(it, style = style) } }
-            }
-        }
-    }
-    if (leaving) Confirm("Buang perubahan?", "Perubahan belum disimpan.", { leaving = false }) { Nav.back() }
 }
 
 @Composable
@@ -188,10 +147,10 @@ private fun ImageViewer(start: String) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ path = siblings[index - 1] }, enabled = index > 0) { Text("‹ Sebelumnya") }
+            TextButton({ path = siblings[index - 1] }, enabled = index > 0) { Text("Sebelumnya") }
             Text("${index + 1} / ${siblings.size}")
             TextButton({ path = siblings[index + 1] }, enabled = index >= 0 && index < siblings.lastIndex) {
-                Text("Berikutnya ›")
+                Text("Berikutnya")
             }
         }
     }
@@ -284,12 +243,17 @@ private fun HexViewer(file: File) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ page-- }, enabled = page > 0) { Text("‹ Sebelumnya") }
+            TextButton({ page-- }, enabled = page > 0) { Text("Sebelumnya") }
             Text("${page + 1} / $pages")
-            TextButton({ page++ }, enabled = page < pages - 1) { Text("Berikutnya ›") }
+            TextButton({ page++ }, enabled = page < pages - 1) { Text("Berikutnya") }
         }
     }
 }
+
+private class Node(val name: String, val folder: Boolean, val size: Long, val entry: String)
+
+// Folder terakhir per arsip, supaya posisi tetap setelah kembali dari pratinjau.
+private val lastDir = HashMap<String, String>()
 
 @Composable
 private fun ArchiveViewer(path: String) {
@@ -302,19 +266,62 @@ private fun ArchiveViewer(path: String) {
         }
     }
     LaunchedEffect(result) { if (result?.exceptionOrNull()?.message == "PASSWORD") asking = "list" }
+    var pending by remember { mutableStateOf("") }
+    var opening by remember { mutableStateOf(false) }
+    fun preview(name: String, pw: String) {
+        if (opening) return
+        opening = true
+        Ops.scope.launch {
+            val out = withContext(Dispatchers.IO) { runCatching { Engine.preview(path, name, pw) } }
+            opening = false
+            val ext = name.substringAfterLast('.', "").lowercase()
+            // File biner yang dibuka sebagai teks otomatis pindah ke penampil hex.
+            out.onSuccess { Nav.go(Screen.Viewer(it, if (ext == "apk") Kind.ARCHIVE else kindFor(ext) ?: Kind.TEXT)) }
+                .onFailure {
+                    if (it.message == "PASSWORD") { pending = name; asking = "view" }
+                    else Ops.say(it.message ?: "Gagal membuka")
+                }
+        }
+    }
     fun extract(pw: String) {
         extractArchive(path, File(path).parent ?: "/", pw) { asking = "extract" }
     }
-    Page(File(path).name, actions = { TextButton({ extract(password) }) { Text("Ekstrak") } }) {
-        val entries = result?.getOrNull()
+    var dir by remember { mutableStateOf(lastDir[path] ?: "") }
+    fun go(to: String) { dir = to; lastDir[path] = to }
+    fun up() = go(dir.dropLast(1).substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" })
+    BackHandler(dir.isNotEmpty()) { up() }
+    val entries = result?.getOrNull()
+    // Susun daftar datar dari arsip menjadi isi folder yang sedang dibuka.
+    val nodes = remember(entries, dir) {
+        val found = LinkedHashMap<String, Node>()
+        entries.orEmpty().forEach { line ->
+            val f = line.split('\u001f', limit = 3)
+            if (f.size < 3) return@forEach
+            val full = f[2].removePrefix("./")
+            if (!full.startsWith(dir)) return@forEach
+            val rest = full.substring(dir.length)
+            val name = rest.substringBefore('/')
+            if (name.isEmpty()) return@forEach
+            if (f[0] == "1" || '/' in rest) found[name] = Node(name, true, 0, "")
+            else found.getOrPut(name) { Node(name, false, f[1].toLongOrNull() ?: 0, f[2]) }
+        }
+        found.values.sortedWith(compareByDescending<Node> { it.folder }.thenBy { it.name.lowercase() })
+    }
+    Page(if (dir.isEmpty()) File(path).name else dir.dropLast(1).substringAfterLast('/'),
+        actions = { TextButton({ extract(password) }) { Text("Ekstrak") } },
+        onBack = { if (dir.isEmpty()) Nav.back() else up() }) {
         if (entries == null) Text(result?.exceptionOrNull()?.message ?: "Membaca arsip…", Modifier.padding(16.dp))
-        else LazyColumn(Modifier.weight(1f)) {
-            items(entries) { line ->
-                val f = line.split('\u001f', limit = 3)
-                if (f.size == 3) Row(Modifier.fillMaxWidth().padding(16.dp, 6.dp)) {
-                    Text(if (f[0] == "1") "📁 " else "📄 ")
-                    Text(f[2], Modifier.weight(1f))
-                    if (f[0] != "1") Text(fmtSize(context, f[1].toLongOrNull() ?: 0))
+        else key(dir) {
+            LazyColumn(Modifier.weight(1f)) {
+                items(nodes, key = { it.name }) { node ->
+                    Tile({ if (node.folder) go("$dir${node.name}/") else preview(node.entry, password) }) {
+                        val type = if (node.folder) null else langOf(node.name)
+                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            if (type != null) Badge(type, 40.dp)
+                            else Icon(ic(if (node.folder) "folder" else "file"), null, Modifier.size(28.dp))
+                        }
+                        Label(node.name, if (node.folder) "" else fmtSize(context, node.size))
+                    }
                 }
             }
         }
@@ -323,6 +330,7 @@ private fun ArchiveViewer(path: String) {
         Ask("Password arsip", secret = true, valid = { it.isNotEmpty() }, onDismiss = { asking = null }) {
             password = it
             if (reason == "extract") extract(it)
+            if (reason == "view") preview(pending, it)
         }
     }
 }

@@ -68,7 +68,7 @@ fun TrashScreen() {
             items(entries, key = { it.root + it.id }) { t ->
                 val toggle = { if (!selected.remove(t)) selected.add(t) }
                 Tile({ toggle() }, selected = t in selected) {
-                    Label(File(t.origin).name, "${t.origin}\n${fmtSize(context, t.size)} · dihapus ${fmtTime(t.time)}")
+                    Label(File(t.origin).name, "${fmtSize(context, t.size)} · dihapus ${fmtTime(t.time)}")
                 }
             }
         }
@@ -108,7 +108,7 @@ fun AnalyzerScreen() {
     @Composable
     fun fileRow(path: String, size: Long) {
         Tile({ open(path) }) {
-            Label(File(path).name, "${fmtSize(context, size)} · ${File(path).parent}")
+            Label(File(path).name, "${fmtSize(context, size)} · ${File(path).parentFile?.name}")
             TextButton({ doomed = path }) { Text("Hapus") }
         }
     }
@@ -344,7 +344,7 @@ fun AdbScreen() {
     Page("Akses ADB / root") {
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Text(if (connected) "● ADB tersambung" else "○ ADB belum tersambung",
+                Text(if (connected) "ADB tersambung" else "ADB belum tersambung",
                     style = MaterialTheme.typography.titleMedium)
                 Text("Dengan ADB, aplikasi punya hak user \"shell\": Android/data dan Android/obb bisa dibuka, " +
                     "dan terminal bisa menjalankan pm, am, settings. Data privat aplikasi (/data/data) tetap butuh root.")

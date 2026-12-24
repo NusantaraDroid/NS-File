@@ -1,0 +1,95 @@
+package com.example.nsfile.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.*
+import androidx.compose.ui.unit.*
+
+val PATHS = mapOf(
+    "undo" to "M12.5,8C9.85,8 7.45,9 5.6,10.6L2,7v9h9l-3.6,-3.6c1.4,-1.2 3.1,-1.9 5.1,-1.9 3.5,0 6.5,2.3 7.6,5.5l2.4,-.8C21.1,11 17.2,8 12.5,8z",
+    "redo" to "M11.5,8c2.65,0 5.05,1 6.9,2.6L22,7v9h-9l3.6,-3.6c-1.4,-1.2 -3.1,-1.9 -5.1,-1.9 -3.5,0 -6.5,2.3 -7.6,5.5l-2.4,-.8C2.9,11 6.8,8 11.5,8z",
+    "save" to "M17,3H5a2,2 0 0 0 -2,2v14a2,2 0 0 0 2,2h14a2,2 0 0 0 2,-2V7zM12,19a3,3 0 1 1 0,-6 3,3 0 0 1 0,6zM15,9H5V5h10z",
+    "edit" to "M3,17.25V21h3.75L17.8,9.9l-3.75,-3.75zM20.7,7a1,1 0 0 0 0,-1.4l-2.3,-2.3a1,1 0 0 0 -1.4,0l-1.8,1.8 3.75,3.75z",
+    "menu" to "M3,6h18v2H3zM3,11h18v2H3zM3,16h18v2H3z",
+    "back" to "M15.4,7.4L14,6l-6,6 6,6 1.4,-1.4L10.8,12z",
+    "chevron" to "M8.6,16.6L10,18l6,-6 -6,-6 -1.4,1.4 4.6,4.6z",
+    "up" to "M7.4,15.4L12,10.8l4.6,4.6L18,14l-6,-6 -6,6z",
+    "down" to "M7.4,8.6L12,13.2l4.6,-4.6L18,10l-6,6 -6,-6z",
+    "search" to "M15.5,14h-.8l-.3,-.3A6.5,6.5 0 1 0 14,14.4l.3,.3v.8l5,5 1.5,-1.5zM9.5,14a4.5,4.5 0 1 1 0,-9 4.5,4.5 0 0 1 0,9z",
+    "more" to "M10,5a2,2 0 1 0 4,0 2,2 0 1 0 -4,0M10,12a2,2 0 1 0 4,0 2,2 0 1 0 -4,0M10,19a2,2 0 1 0 4,0 2,2 0 1 0 -4,0",
+    "close" to "M19,6.4L17.6,5 12,10.6 6.4,5 5,6.4 10.6,12 5,17.6 6.4,19 12,13.4 17.6,19 19,17.6 13.4,12z",
+    "add" to "M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6z",
+    "folder" to "M10,4H4a2,2 0 0 0 -2,2v12a2,2 0 0 0 2,2h16a2,2 0 0 0 2,-2V8a2,2 0 0 0 -2,-2h-8z",
+    "file" to "M6,2a2,2 0 0 0 -2,2v16a2,2 0 0 0 2,2h12a2,2 0 0 0 2,-2V8l-6,-6zM13,9V3.5L18.5,9z",
+    "image" to "M21,19V5a2,2 0 0 0 -2,-2H5a2,2 0 0 0 -2,2v14a2,2 0 0 0 2,2h14a2,2 0 0 0 2,-2zM8.5,13.5l2.5,3 3.5,-4.5 4.5,6H5z",
+    "music" to "M12,3v10.6A4,4 0 1 0 14,17V7h4V3z",
+    "video" to "M4,4h16a2,2 0 0 1 2,2v12a2,2 0 0 1 -2,2H4a2,2 0 0 1 -2,-2V6a2,2 0 0 1 2,-2zM10,8v8l6,-4z",
+    "copy" to "M16,1H4a2,2 0 0 0 -2,2v14h2V3h12zM19,5H8a2,2 0 0 0 -2,2v14a2,2 0 0 0 2,2h11a2,2 0 0 0 2,-2V7a2,2 0 0 0 -2,-2zM19,21H8V7h11z",
+    "move" to "M3,11h12l-4,-4 1.4,-1.4L19,12l-6.6,6.4L11,17l4,-4H3z",
+    "delete" to "M6,19a2,2 0 0 0 2,2h8a2,2 0 0 0 2,-2V7H6zM19,4h-3.5l-1,-1h-5l-1,1H5v2h14z",
+    "share" to "M18,2a3,3 0 1 1 -.1,0zM6,9a3,3 0 1 1 -.1,0zM18,16a3,3 0 1 1 -.1,0zM7,11l10,-6 1,1.6 -10,6zM8,11.4l10,6 -1,1.6 -10,-6z",
+    "sort" to "M3,18h6v-2H3zM3,6v2h18V6zM3,13h12v-2H3z",
+    "terminal" to "M3,5l7,7 -7,7 -1.4,-1.4L7.2,12 1.6,6.4zM12,17h10v2H12z",
+    "paste" to "M8,2h8v4H8zM5,4h1v4h12V4h1a2,2 0 0 1 2,2v14a2,2 0 0 1 -2,2H5a2,2 0 0 1 -2,-2V6a2,2 0 0 1 2,-2z",
+    "keyboard" to "M2,5h20v14H2zM5,8v2h2V8zM9,8v2h2V8zM13,8v2h2V8zM17,8v2h2V8zM7,14v2h10v-2z",
+)
+private val icons = HashMap<String, ImageVector>()
+
+fun ic(name: String): ImageVector = icons.getOrPut(name) {
+    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
+        pathData = addPathNodes(PATHS.getValue(name)),
+        pathFillType = if (name == "keyboard") PathFillType.EvenOdd else PathFillType.NonZero,
+        fill = SolidColor(Color.Black),
+    ).build()
+}
+
+@Composable
+fun IconBtn(icon: String, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick, enabled = enabled) { Icon(ic(icon), label) }
+}
+
+@Composable
+fun Action(icon: String, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick, enabled = enabled, contentPadding = PaddingValues(12.dp, 6.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(ic(icon), null)
+            Text(label, fontSize = 11.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun NsTheme(content: @Composable () -> Unit) {
+    val dark = isDark()
+    val ink = if (dark) Color.White else Color.Black
+    val paper = if (dark) Color.Black else Color.White
+    val soft = if (dark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    val muted = if (dark) Color(0xFFAEAEB2) else Color(0xFF55555A)
+    val panel = if (dark) Color(0xF21C1C1E) else Color(0xF5FFFFFF)
+    val base = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = ink, onPrimary = paper, primaryContainer = soft, onPrimaryContainer = ink,
+        secondary = muted, onSecondary = paper, tertiary = muted,
+        background = if (dark) Color.Black else Color(0xFFF2F2F7), onBackground = ink,
+        surface = if (dark) Color.Black else Color(0xFFF2F2F7), onSurface = ink,
+        surfaceVariant = soft, onSurfaceVariant = muted, surfaceContainerHighest = soft,
+        outline = muted, outlineVariant = soft, surfaceTint = Color.Transparent,
+    )
+    MaterialTheme(
+        base.copy(surfaceContainer = panel, surfaceContainerHigh = panel, surfaceContainerLow = panel,
+            secondaryContainer = soft, onSecondaryContainer = ink),
+        shapes = Shapes(extraSmall = RoundedCornerShape(18.dp), extraLarge = RoundedCornerShape(32.dp)),
+        content = content,
+    )
+}
+
+/** Lebar menu samping: 75% layar, maksimal 320dp, jadi layar di belakang tetap terlihat. */
+@Composable
+fun drawerWidth(): Modifier =
+    Modifier.width((androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * .75f).coerceAtMost(320f).dp)
+
+@Composable
+fun Separator() = HorizontalDivider(Modifier.padding(horizontal = 16.dp))

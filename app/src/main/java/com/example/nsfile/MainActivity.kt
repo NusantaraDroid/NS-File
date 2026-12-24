@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
         Opts.load(this)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(if (isDark()) darkColorScheme() else lightColorScheme()) {
+            NsTheme {
                 Surface(Modifier.fillMaxSize()) {
                     if (granted) App() else Box(contentAlignment = Alignment.Center) {
                         Button({
@@ -69,7 +69,7 @@ private fun App() {
     // Didaftarkan lebih dulu, jadi BackHandler milik layar punya prioritas lebih tinggi.
     BackHandler(Nav.stack.size > 1) { Nav.back() }
 
-    when (val screen = Nav.stack.last()) {
+    androidx.compose.animation.Crossfade(Nav.stack.last(), label = "layar") { screen -> when (screen) {
         Screen.Browser -> BrowserScreen()
         Screen.Terminal -> TerminalScreen()
         Screen.Adb -> AdbScreen()
@@ -79,7 +79,7 @@ private fun App() {
         Screen.Ftp -> FtpScreen()
         Screen.Options -> OptionsScreen()
         is Screen.Viewer -> key(screen) { ViewerScreen(screen) }
-    }
+    } }
 
     job?.let { j ->
         AlertDialog(onDismissRequest = {}, title = { Text(j.title) },

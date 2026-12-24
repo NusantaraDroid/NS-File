@@ -1,0 +1,249 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.example.nsfile.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.unit.*
+import com.example.nsfile.core.*
+import java.io.File
+import kotlinx.coroutines.*
+
+/** File yang terbuka; tetap di memori saat editor diperkecil. */
+private class Doc(val origin: String, val file: File, loaded: Loaded) {
+    var value by mutableStateOf(TextFieldValue(loaded.text))
+    var saved by mutableStateOf(loaded.text)
+    val dirty get() = value.text != saved
+    val locked = !loaded.editable || origin.startsWith(Engine.previewDir().path)
+    var readOnly by mutableStateOf(false)
+    var lang by mutableStateOf(langOf(File(origin).name))
+    val scroll = ScrollState(0)
+    val undo = mutableStateListOf<TextFieldValue>()
+    val redo = mutableStateListOf<TextFieldValue>()
+    private var stamp = 0L
+    fun edit(v: TextFieldValue) {
+        if (v.text != value.text) {
+            val now = System.currentTimeMillis()
+            if (now - stamp > 700 || undo.isEmpty()) undo.add(value)
+            if (undo.size > 100) undo.removeAt(0)
+            stamp = now
+            redo.clear()
+        }
+        value = v
+    }
+    fun step(from: MutableList<TextFieldValue>, to: MutableList<TextFieldValue>) {
+        val v = from.removeLastOrNull() ?: return
+        to.add(value)
+        value = v
+        stamp = 0
+    }
+    fun insert(s: String) {
+        val a = value.selection.min
+        edit(TextFieldValue(value.text.replaceRange(a, value.selection.max, s), TextRange(a + s.length)))
+    }
+}
+
+private val docs = mutableStateListOf<Doc>()
+
+@Composable
+fun TextViewer(origin: String, file: File) {
+    var doc by remember { mutableStateOf(docs.find { it.origin == origin && it.dirty }) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(origin) {
+        if (doc != null) return@LaunchedEffect
+        val result = withContext(Dispatchers.IO) { runCatching { readText(file) } }
+        val loaded = result.getOrNull()
+        if (loaded != null) {
+            val fresh = Doc(origin, file, loaded)
+            val at = docs.indexOfFirst { it.origin == origin }
+            if (at >= 0) docs[at] = fresh else docs.add(fresh)
+            doc = fresh
+        } else if (result.isSuccess) Nav.replace(Screen.Viewer(origin, Kind.HEX))
+        else error = result.exceptionOrNull()?.message
+    }
+    val d = doc
+    if (d == null) Page(File(origin).name) { Text(error ?: "Membaca…", Modifier.padding(16.dp)) }
+    else EditorScreen(d)
+}
+
+@Composable
+private fun EditorScreen(doc: Doc) {
+    val dark = isDark()
+    val scope = rememberCoroutineScope()
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val focus = remember { FocusRequester() }
+    var wrap by remember { mutableStateOf(true) }
+    var menu by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf("") }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var query by remember { mutableStateOf("") }
+    val text = doc.value.text
+    val editable = !doc.locked && !doc.readOnly
+
+    fun close() { docs.remove(doc); Nav.back() }
+    fun leave() { if (doc.dirty) leaving = true else close() }
+    fun store() {
+        val value = text
+        Ops.run("Menyimpan", { save(doc.origin, doc.file, value) }) { doc.saved = value; Ops.say("Tersimpan") }
+    }
+    fun jump(at: Int, end: Int = at) {
+        doc.value = doc.value.copy(selection = TextRange(at, end))
+        focus.requestFocus()
+        val l = layout ?: return
+        scope.launch { doc.scroll.animateScrollTo(l.getLineTop(l.getLineForOffset(at)).toInt()) }
+    }
+    BackHandler { if (drawer.isOpen) scope.launch { drawer.close() } else leave() }
+
+    ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen, drawerContent = {
+        ModalDrawerSheet(drawerWidth()) {
+            Text("Editor teks", Modifier.padding(20.dp), style = MaterialTheme.typography.titleLarge)
+            LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                items(docs) { d ->
+                    NavigationDrawerItem(selected = d === doc, icon = { Icon(ic("edit"), null) }, label = {
+                        Column {
+                            Text((if (d.dirty) "*" else "") + File(d.origin).name)
+                            Text(File(d.origin).parentFile?.name ?: "", fontSize = 12.sp)
+                        }
+                    }, onClick = {
+                        scope.launch { drawer.close() }
+                        if (d !== doc) Nav.replace(Screen.Viewer(d.origin, Kind.TEXT))
+                    })
+                    Separator()
+                }
+            }
+            Button({ Nav.back() }, Modifier.fillMaxWidth().padding(16.dp)) { Text("Perkecil") }
+        }
+    }) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding().imePadding()) {
+            Row(Modifier.padding(8.dp).fillMaxWidth().clip(CircleShape).background(cardColor(dark)).padding(4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                IconBtn("menu", "File terbuka") { scope.launch { drawer.open() } }
+                IconBtn("undo", "Urungkan", editable && doc.undo.isNotEmpty()) { doc.step(doc.undo, doc.redo) }
+                IconBtn("redo", "Ulangi", editable && doc.redo.isNotEmpty()) { doc.step(doc.redo, doc.undo) }
+                IconBtn("save", "Simpan", !doc.locked && doc.dirty) { store() }
+                IconToggleButton(editable, { doc.readOnly = !it }, enabled = !doc.locked) { Icon(ic("edit"), "Mode edit",
+                    tint = LocalContentColor.current.copy(alpha = if (editable) 1f else .4f)) }
+                Box {
+                    IconBtn("more", "Opsi") { menu = true }
+                    DropdownMenu(menu, { menu = false }) {
+                        @Composable
+                        fun entry(icon: String, label: String, on: Boolean? = null, enabled: Boolean = true, go: () -> Unit) =
+                            DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { menu = false; go() },
+                                leadingIcon = { Icon(ic(icon), null) },
+                                trailingIcon = if (on == null) null else ({ Checkbox(on, null) }))
+                        entry("search", "Cari", enabled = !doc.locked) { dialog = "find" }
+                        entry("chevron", "Sintaksis") { dialog = "syntax" }
+                        entry("down", "Langsung ke baris", enabled = !doc.locked) { dialog = "line" }
+                        entry("sort", "Bungkus kata", wrap, !doc.locked) { wrap = !wrap }
+                        entry("file", "Mode hanya baca", !editable, !doc.locked) { doc.readOnly = !doc.readOnly }
+                        entry("close", "Tutup file") { leave() }
+                    }
+                }
+            }
+            val cursor = doc.value.selection.start.coerceAtMost(text.length)
+            val line = remember(text, cursor) { text.take(cursor).count { it == '\n' } + 1 }
+            val column = cursor - text.lastIndexOf('\n', cursor - 1).let { if (cursor == 0) -1 else it }
+            Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp)) {
+                Text((if (doc.dirty) "*" else "") + File(doc.origin).name, Modifier.weight(1f), maxLines = 1, fontSize = 13.sp)
+                Text(if (doc.locked) "Hanya-baca" else "$line:$column   UTF-8", fontSize = 13.sp)
+            }
+            HorizontalDivider()
+            val style = TextStyle(color = MaterialTheme.colorScheme.onBackground, fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp, lineHeight = 20.sp)
+            val gray = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+            if (doc.locked) {
+                val rows = remember(text) {
+                    text.lines().flatMapIndexed { i, l ->
+                        l.chunked(2000).ifEmpty { listOf("") }.mapIndexed { j, s -> (if (j == 0) "${i + 1}" else "") to s }
+                    }
+                }
+                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                    items(rows) { (n, s) ->
+                        Row {
+                            Text(n, Modifier.width(48.dp).padding(start = 6.dp), style = style, color = Color(gray))
+                            Text(remember(s, dark, doc.lang) { highlight(s, doc.lang, dark) }, style = style)
+                        }
+                    }
+                }
+            } else Row(Modifier.weight(1f).fillMaxWidth()) {
+                val starts = remember(text) { listOf(0) + text.indices.filter { text[it] == '\n' }.map { it + 1 } }
+                Canvas(Modifier.width((starts.size.toString().length * 9 + 14).dp).fillMaxHeight().clipToBounds()
+                    .background(cardColor(dark))) {
+                    val l = layout ?: return@Canvas
+                    val paint = android.graphics.Paint().apply {
+                        color = gray
+                        textSize = 12.sp.toPx()
+                        textAlign = android.graphics.Paint.Align.RIGHT
+                        typeface = android.graphics.Typeface.MONOSPACE
+                        isAntiAlias = true
+                    }
+                    val shift = 8.dp.toPx() - doc.scroll.value
+                    starts.forEachIndexed { i, at ->
+                        if (at > l.layoutInput.text.length) return@forEachIndexed
+                        val y = l.getLineBaseline(l.getLineForOffset(at)) + shift
+                        if (y > 0 && y < size.height + 40) drawContext.canvas.nativeCanvas.drawText(
+                            "${i + 1}", size.width - 6.dp.toPx(), y, paint)
+                    }
+                }
+                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                    val height = maxHeight
+                    val colors = remember(doc.lang, dark) {
+                        VisualTransformation {
+                            TransformedText(if (it.length <= 40_000) highlight(it.text, doc.lang, dark) else it,
+                                OffsetMapping.Identity)
+                        }
+                    }
+                    val current = MaterialTheme.colorScheme.onBackground.copy(alpha = .08f)
+                    val side = if (wrap) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())
+                    BasicTextField(doc.value, { doc.edit(it) },
+                        side.verticalScroll(doc.scroll).heightIn(min = height).padding(8.dp).drawBehind {
+                            val l = layout ?: return@drawBehind
+                            val n = l.getLineForOffset(cursor.coerceAtMost(l.layoutInput.text.length))
+                            drawRect(current, Offset(0f, l.getLineTop(n)),
+                                Size(size.width, l.getLineBottom(n) - l.getLineTop(n)))
+                        }.focusRequester(focus),
+                        readOnly = doc.readOnly, textStyle = style, visualTransformation = colors,
+                        onTextLayout = { layout = it }, cursorBrush = SolidColor(style.color))
+                }
+            }
+            if (editable) Row(Modifier.fillMaxWidth().background(cardColor(dark)).horizontalScroll(rememberScrollState())) {
+                listOf("Tab", "/", "+", "-", "*", "=", "<", ">", "(", ")", "{", "}", "[", "]", "\"", "'", ";", ":").forEach {
+                    TextButton({ doc.insert(if (it == "Tab") "    " else it) }) { Text(it, fontFamily = FontFamily.Monospace) }
+                }
+            }
+        }
+    }
+    when (dialog) {
+        "find" -> Ask("Cari", query, valid = { it.isNotEmpty() }, onDismiss = { dialog = "" }) {
+            query = it
+            val from = doc.value.selection.max
+            val at = text.indexOf(it, from, true).let { i -> if (i < 0) text.indexOf(it, 0, true) else i }
+            if (at < 0) Ops.say("Tidak ditemukan") else jump(at, at + it.length)
+        }
+        "line" -> Ask("Nomor baris", valid = { (it.toIntOrNull() ?: 0) > 0 }, onDismiss = { dialog = "" }) {
+            var at = 0
+            repeat(it.toInt() - 1) { val next = text.indexOf('\n', at); if (next >= 0) at = next + 1 }
+            jump(at)
+        }
+        "syntax" -> Menu("Sintaksis", listOf("JavaScript" to "js", "TypeScript" to "ts", "Python" to "py", "Kotlin" to "kt",
+            "Java" to "java", "Rust" to "rs", "C++" to "cpp", "HTML" to "html", "CSS" to "css", "JSON" to "json",
+            "Shell" to "sh", "Teks biasa" to "txt").map { (name, ext) -> name to { doc.lang = langOf(ext) } }) { dialog = "" }
+    }
+    if (leaving) Confirm("Buang perubahan?", "Perubahan belum disimpan.", { leaving = false }) { close() }
+}

@@ -8,12 +8,12 @@ import android.view.*
 import android.view.inputmethod.*
 
 private val ANSI = intArrayOf(
-    0xFF1C1F33.toInt(), 0xFFE5566D.toInt(), 0xFF5FD38D.toInt(), 0xFFE5C453.toInt(),
+    0xFF1C1C1E.toInt(), 0xFFE5566D.toInt(), 0xFF5FD38D.toInt(), 0xFFE5C453.toInt(),
     0xFF5C9DFF.toInt(), 0xFFC678DD.toInt(), 0xFF4FD6E0.toInt(), 0xFFD7DAE0.toInt(),
     0xFF6B7089.toInt(), 0xFFFF7A90.toInt(), 0xFF86F0AE.toInt(), 0xFFFFE083.toInt(),
     0xFF86B8FF.toInt(), 0xFFE29BF5.toInt(), 0xFF86F2FA.toInt(), 0xFFFFFFFF.toInt())
-private const val FOREGROUND = 0xFFE8EAF2.toInt()
-private const val BACKGROUND = 0xFF0B0F2A.toInt()
+private const val FOREGROUND = 0xFFE8E8E8.toInt()
+private const val BACKGROUND = 0xFF000000.toInt()
 
 private fun argb(c: Int, default: Int): Int = when {
     c < 0 -> default

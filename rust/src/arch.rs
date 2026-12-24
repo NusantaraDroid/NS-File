@@ -220,3 +220,62 @@ pub fn list(src: &Path, password: &str) -> io::Result<String> {
     }
     Ok(out.join("\u{1e}"))
 }
+
+fn put(r: &mut dyn Read, size: u64, out: &Path) -> io::Result<()> {
+    if size > 300 << 20 { return Err(io::Error::other("Terlalu besar untuk pratinjau, ekstrak saja")); }
+    set_total(size);
+    pump(r, &mut File::create(out)?)
+}
+
+fn tar_one(r: impl Read, name: &str, out: &Path) -> io::Result<bool> {
+    for e in tar::Archive::new(r).entries()? {
+        check()?;
+        let mut e = e?;
+        if e.header().entry_type().is_file() && e.path()?.to_string_lossy() == name {
+            let size = e.size();
+            put(&mut e, size, out)?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Baca satu entri ke folder pratinjau tanpa mengekstrak seluruh arsip.
+pub fn read_entry(src: &Path, name: &str, password: &str, dir: &Path) -> io::Result<String> {
+    reset();
+    let file = Path::new(name).file_name().ok_or_else(|| io::Error::other("Nama tidak valid"))?;
+    fs::create_dir_all(dir)?;
+    let out = dir.join(file);
+    let open = || File::open(src).map(BufReader::new);
+    let found = match kind(src).0 {
+        "zip" => {
+            let mut z = ZipArchive::new(open()?).map_err(zerr)?;
+            let mut f = if password.is_empty() { z.by_name(name) } else { z.by_name_decrypt(name, password.as_bytes()) }
+                .map_err(zerr)?;
+            let size = f.size();
+            put(&mut f, size, &out)?;
+            true
+        }
+        "tar" => tar_one(open()?, name, &out)?,
+        "targz" => tar_one(flate2::read::MultiGzDecoder::new(open()?), name, &out)?,
+        "tarbz" => tar_one(bzip2::read::MultiBzDecoder::new(open()?), name, &out)?,
+        "7z" => {
+            let mut found = false;
+            seven(src, password)?
+                .for_each_entries(|e, r| {
+                    if e.name() == name && !e.is_directory() {
+                        put(r, e.size(), &out)?;
+                        found = true;
+                        return Ok(false);
+                    }
+                    io::copy(r, &mut io::sink())?; // arsip solid harus tetap dibaca berurutan
+                    Ok(true)
+                })
+                .map_err(serr)?;
+            found
+        }
+        _ => false,
+    };
+    if !found { return Err(io::Error::other("Entri tidak bisa dibaca")); }
+    Ok(out.to_string_lossy().into_owned())
+}

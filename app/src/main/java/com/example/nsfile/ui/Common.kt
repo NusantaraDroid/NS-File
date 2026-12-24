@@ -100,7 +100,8 @@ val DOC_EXT = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "
 val ARCHIVE_EXT = setOf("zip", "7z", "tar", "gz", "bz2", "xz", "tgz", "tbz2", "txz", "jar", "apks", "xapk", "apkm", "aar", "cbz", "rar")
 val TEXT_EXT = setOf("txt", "md", "json", "xml", "log", "kt", "kts", "java", "py", "rs", "sh", "conf", "cfg", "ini",
     "csv", "html", "htm", "css", "js", "ts", "yml", "yaml", "toml", "gradle", "properties", "prop", "c", "cpp",
-    "h", "go", "rb", "php", "sql", "srt", "vtt", "smali")
+    "h", "go", "jsx", "tsx", "mjs", "cjs", "pyw", "cc", "cxx", "hpp", "cs", "swift", "dart", "lua", "r", "pl",
+    "bash", "zsh", "ps1", "bat", "cmd", "scss", "sass", "less", "vue", "svg", "env", "gitignore", "rb", "php", "sql", "srt", "vtt", "smali")
 
 fun kindFor(ext: String): Kind? = when {
     ext in IMAGE_EXT -> Kind.IMAGE
@@ -112,16 +113,12 @@ fun kindFor(ext: String): Kind? = when {
     else -> null
 }
 
-private fun emoji(item: Item) = when {
-    item.dir -> "📁"
-    item.ext in IMAGE_EXT -> "🖼️"
-    item.ext in AUDIO_EXT -> "🎵"
-    item.ext in VIDEO_EXT -> "🎬"
-    item.ext == "apk" -> "📦"
-    item.ext in ARCHIVE_EXT -> "🗜️"
-    item.ext == "pdf" -> "📕"
-    item.ext in TEXT_EXT -> "📝"
-    else -> "📄"
+private fun iconName(item: Item) = when {
+    item.dir -> "folder"
+    item.ext in IMAGE_EXT -> "image"
+    item.ext in AUDIO_EXT -> "music"
+    item.ext in VIDEO_EXT -> "video"
+    else -> "file"
 }
 
 fun fmtSize(context: Context, bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
@@ -207,7 +204,12 @@ fun FileIcon(item: Item, size: Dp) {
         val b = bitmap
         if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
             contentScale = ContentScale.Crop)
-        else Text(emoji(item), fontSize = (size.value * 0.6f).sp)
+        else if (!item.dir && langOf(item.path.substringAfterLast('/')) != null)
+            Badge(langOf(item.path.substringAfterLast('/'))!!, size)
+        else Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
+            Icon(ic(iconName(item)), null, Modifier.size(size * .58f), tint = MaterialTheme.colorScheme.primary)
+        }
     }
 }
 
@@ -221,16 +223,16 @@ fun isDark(): Boolean = when (Opts.theme) {
 @Composable
 fun Backdrop(modifier: Modifier = Modifier.fillMaxSize()) {
     val dark = isDark()
+    // Netral: cahaya abu-abu halus supaya efek kaca tetap terlihat.
     Canvas(modifier) {
-        drawRect(if (dark) Color(0xFF0B0F2A) else Color(0xFFEEF0FA))
-        fun blob(c: Long, x: Float, y: Float) {
+        drawRect(if (dark) Color.Black else Color(0xFFF2F2F7))
+        fun glow(x: Float, y: Float) {
             val o = Offset(size.width * x, size.height * y)
-            val color = Color(c).copy(alpha = if (dark) 1f else .35f)
+            val color = if (dark) Color.White.copy(alpha = .09f) else Color.Black.copy(alpha = .05f)
             drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), o, size.width), size.width, o)
         }
-        blob(0xFF7C4DFF, 0f, .1f)
-        blob(0xFF00A9B8, 1f, .5f)
-        blob(0xFFD9487D, .2f, 1f)
+        glow(0f, 0f)
+        glow(1f, .85f)
     }
 }
 
@@ -239,14 +241,14 @@ fun Modifier.glass(haze: HazeState): Modifier {
     val dark = isDark()
     val shape = RoundedCornerShape(28.dp)
     return clip(shape)
-        .hazeEffect(haze, HazeStyle(backgroundColor = if (dark) Color(0xFF101433) else Color(0xFFF4F5FF),
-            tint = HazeTint(Color.White.copy(alpha = if (dark) .10f else .55f)), blurRadius = 24.dp))
+        .hazeEffect(haze, HazeStyle(backgroundColor = if (dark) Color(0xFF121212) else Color(0xFFF7F7F9),
+            tint = HazeTint(Color.White.copy(alpha = if (dark) .08f else .50f)), blurRadius = 32.dp, noiseFactor = .03f))
         .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(.6f),
             Color.White.copy(.05f), Color.White.copy(.3f))), shape)
 }
 
 fun cardColor(dark: Boolean, selected: Boolean = false): Color = when {
-    selected -> Color(0xFF7C4DFF).copy(alpha = .45f)
+    selected -> Color.Gray.copy(alpha = .38f)
     dark -> Color.White.copy(.10f)
     else -> Color.White.copy(.70f)
 }
@@ -282,11 +284,13 @@ fun Page(
     onBack: () -> Unit = { Nav.back() },
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Box(Modifier.fillMaxSize()) {
-        Backdrop()
-        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onBack) { Text("‹", fontSize = 28.sp) }
+    val haze = remember { HazeState() }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Backdrop(Modifier.fillMaxSize().hazeSource(haze))
+        Column(Modifier.widthIn(max = 840.dp).fillMaxSize().systemBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(8.dp).glass(haze).padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                IconBtn("back", "Kembali", onClick = onBack)
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
                 actions()

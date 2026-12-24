@@ -162,7 +162,19 @@ object Engine {
     fun bridgeDir(path: String): File =
         File(app.externalCacheDir ?: app.cacheDir, "bridge/${path.hashCode().toUInt()}").apply { mkdirs() }
 
+    fun previewDir() = File(app.cacheDir, "preview")
+
+    /** Salin satu entri arsip ke cache untuk dilihat. Selalu lewat proses aplikasi. */
+    fun preview(archive: String, entry: String, password: String): String {
+        val src = materialize(archive)
+        val dir = File(previewDir(), "${(archive + '/' + entry).hashCode().toUInt()}")
+        val out = Native.call("arread", arrayOf(src.path, entry, password, dir.path))
+        if (out.startsWith("+")) return out.substring(1)
+        throw NsException(out.removePrefix("!"))
+    }
+
     fun clearBridge() {
+        previewDir().deleteRecursively()
         File(app.externalCacheDir ?: app.cacheDir, "bridge").deleteRecursively()
     }
 

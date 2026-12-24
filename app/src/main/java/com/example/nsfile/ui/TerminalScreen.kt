@@ -47,20 +47,20 @@ fun TerminalScreen() {
 
     val session: TermSession? = sessions.find { it.id == TerminalRequest.current } ?: sessions.lastOrNull()
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0B0F2A))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF000000))) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ Nav.back() }) { Text("‹", fontSize = 26.sp) }
+                    IconBtn("back", "Kembali") { Nav.back() }
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                         sessions.forEach { s ->
                             TextButton({ TerminalRequest.current = s.id }) {
-                                Text("${s.kind.label} ${s.id}" + if (s === session) " ●" else "")
+                                Text("${s.kind.label} ${s.id}", color = if (s === session) Color(0xFFFFFFFF) else Color.Gray)
                             }
                         }
                     }
                     Box {
-                        TextButton({ menu = true }) { Text("+", fontSize = 22.sp) }
+                        IconBtn("add", "Sesi baru") { menu = true }
                         DropdownMenu(menu, { menu = false }) {
                             @Composable
                             fun entry(label: String, enabled: Boolean, go: () -> Unit) =
@@ -71,7 +71,7 @@ fun TerminalScreen() {
                             entry("Atur ADB / root…", true) { Nav.go(Screen.Adb) }
                         }
                     }
-                    TextButton({ session?.let { Terminals.close(it) } }) { Text("✕") }
+                    IconBtn("close", "Tutup sesi") { session?.let { Terminals.close(it) } }
                 }
                 if (session != null) {
                     val revision by session.revision.collectAsState()
@@ -98,21 +98,21 @@ fun TerminalScreen() {
                     @Composable
                     fun key(label: String, go: () -> Unit, on: Boolean) {
                         TextButton(go, contentPadding = PaddingValues(8.dp)) {
-                            Text(label, color = if (on) Color(0xFF86F0AE) else Color.White)
+                            if (label in PATHS) Icon(ic(label), label) else Text(label, color = if (on) Color(0xFF8FBF9F) else Color.White)
                         }
                     }
                     key("ESC", { view?.key("ESC") }, false)
                     key("TAB", { view?.key("TAB") }, false)
                     key("CTRL", { ctrl = !ctrl; view?.ctrl = ctrl }, ctrl)
                     key("ALT", { alt = !alt; view?.alt = alt }, alt)
-                    listOf("←" to "LEFT", "↓" to "DOWN", "↑" to "UP", "→" to "RIGHT", "HOME" to "HOME",
+                    listOf("back" to "LEFT", "down" to "DOWN", "up" to "UP", "chevron" to "RIGHT", "HOME" to "HOME",
                         "END" to "END", "PGUP" to "PGUP", "PGDN" to "PGDN").forEach { (label, name) ->
                         key(label, { view?.key(name) }, false)
                     }
                     listOf("|", "/", "-", "~", ">", "&").forEach { ch -> key(ch, { view?.type(ch) }, false) }
                     key("Tempel", { view?.paste() }, false)
                     key("Salin layar", { view?.let { copyText(context, it.visibleText()) } }, false)
-                    key("⌨", { view?.showKeyboard() }, false)
+                    key("keyboard", { view?.showKeyboard() }, false)
                 }
             }
         }

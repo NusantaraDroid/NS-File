@@ -43,6 +43,8 @@ object BrowserState {
     val tabs = mutableStateListOf(home)
     var tab by mutableIntStateOf(0)
     var category by mutableStateOf<Category?>(null)
+    /** Folder yang dibuka dari tampilan kategori. */
+    var folder by mutableStateOf<String?>(null)
     var query by mutableStateOf("")
     var searching by mutableStateOf(false)
     val selected = mutableStateListOf<String>()
@@ -56,6 +58,7 @@ object BrowserState {
     }
 
     fun reset() {
+        folder = null
         category = null
         query = ""
         searching = false
@@ -196,15 +199,34 @@ fun BrowserScreen() {
     }
 
     // "Terbaru" sudah terurut dari Rust.
-    val shown = if (category != null && category.exts == null) items else sorted(items)
+    // Kategori dikelompokkan per folder: cukup nama foldernya, isinya tampil setelah diketuk.
+    val inCategory = category?.exts != null && state.query.isBlank()
+    val grouped = inCategory && state.folder == null
+    val shown = when {
+        category != null && category.exts == null -> items
+        grouped -> {
+            val (loose, nested) = sorted(items).partition { parentOf(it.path) == state.home }
+            sorted(nested.groupBy { parentOf(it.path) }
+                .map { (dir, files) -> Item(true, 0, files.maxOf { it.time }, 0, false, dir) }) + loose
+        }
+        inCategory -> sorted(items.filter { parentOf(it.path) == state.folder })
+        else -> sorted(items)
+    }
+    // Baris folder kelompok tidak boleh dipilih, supaya folder aslinya tidak ikut terhapus.
+    val selectable = shown.filterNot { grouped && it.dir }
+    fun pick(item: Item) {
+        if (grouped && item.dir) state.folder = item.path else state.toggle(item.path)
+    }
 
     fun click(item: Item) {
         when {
+            grouped && item.dir -> state.folder = item.path
             state.selected.isNotEmpty() -> state.toggle(item.path)
             item.dir -> state.open(item.path)
             item.ext == "apk" -> dialog = Dialog.Apk(item.path)
             else -> {
                 val kind = kindFor(item.ext)
+                    ?: if (langOf(item.name)?.style.let { it != null && it != "doc" }) Kind.TEXT else null
                 if (kind != null) Nav.go(Screen.Viewer(item.path, kind))
                 else scope.launch {
                     withContext(Dispatchers.IO) { runCatching { Engine.materialize(item.path) } }
@@ -220,6 +242,7 @@ fun BrowserScreen() {
             drawer.isOpen -> scope.launch { drawer.close() }
             state.selected.isNotEmpty() -> state.selected.clear()
             state.searching -> { state.searching = false; state.query = "" }
+            state.folder != null -> state.folder = null
             category != null -> state.category = null
             else -> state.open(if (path == "/" || Engine.volumeRoot(path) == path) state.home else parentOf(path))
         }
@@ -228,7 +251,7 @@ fun BrowserScreen() {
     ModalNavigationDrawer(
         drawerState = drawer,
         gesturesEnabled = drawer.isOpen,
-        drawerContent = { ModalDrawerSheet { DrawerContent { scope.launch { drawer.close() } } } },
+        drawerContent = { ModalDrawerSheet(drawerWidth()) { DrawerContent { scope.launch { drawer.close() } } } },
     ) {
         Box(Modifier.fillMaxSize()) {
             val top = with(LocalDensity.current) { header.toDp() }
@@ -237,18 +260,19 @@ fun BrowserScreen() {
                 Backdrop()
                 if (Opts.grid) {
                     LazyVerticalGrid(GridCells.Adaptive(100.dp), Modifier.fillMaxSize(), contentPadding = padding) {
-                        items(shown, key = { it.path }) { f -> GridCell(f, { click(f) }, { state.toggle(f.path) }) }
+                        items(shown, key = { it.path }) { f -> GridCell(f, { click(f) }, { pick(f) }) }
                     }
                 } else {
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+                    LazyColumn(Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp).fillMaxSize(), contentPadding = padding) {
                         items(shown, key = { it.path }) { f ->
-                            Tile({ click(f) }, { state.toggle(f.path) }, f.path in state.selected) {
+                            Box(Modifier.animateItem()) { Tile({ click(f) }, { pick(f) }, f.path in state.selected) {
                                 FileIcon(f, 40.dp)
                                 val info = if (f.dir) fmtTime(f.time) else "${fmtSize(context, f.size)} · ${fmtTime(f.time)}"
-                                Label(if (f.link) "${f.name} ↪" else f.name,
-                                    if (category != null || state.query.isNotBlank()) "$info\n${parentOf(f.path)}" else info)
-                                TextButton({ state.toggle(f.path) }) { Text("⋮", fontSize = 20.sp) }
-                            }
+                                Label(if (f.link) "${f.name} (tautan)" else f.name,
+                                    if (!grouped && (category?.exts == null && category != null || state.query.isNotBlank()))
+                                        "$info · ${File(parentOf(f.path)).name}" else info)
+                                IconBtn("more", "Pilih") { pick(f) }
+                            } }
                         }
                     }
                 }
@@ -261,12 +285,12 @@ fun BrowserScreen() {
                 if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
 
-            Header(Modifier.onSizeChanged { header = it.height }.statusBarsPadding().padding(8.dp).glass(haze),
-                shown) { scope.launch { drawer.open() } }
+            Header(Modifier.onSizeChanged { header = it.height }.statusBarsPadding().padding(8.dp).widthIn(max = 840.dp).glass(haze),
+                selectable) { scope.launch { drawer.open() } }
 
             Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)
-                .glass(haze).padding(4.dp).horizontalScroll(rememberScrollState())) {
-                BottomBar(shown)
+                .widthIn(max = 600.dp).glass(haze).padding(4.dp).horizontalScroll(rememberScrollState())) {
+                BottomBar(selectable)
             }
         }
     }
@@ -291,9 +315,10 @@ private fun Header(modifier: Modifier, shown: List<Item>, openDrawer: () -> Unit
     var menu by remember { mutableStateOf(false) }
     Column(modifier.padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(openDrawer) { Text("☰", fontSize = 22.sp) }
+            IconBtn("menu", "Menu", onClick = openDrawer)
             val title = when {
                 state.selected.isNotEmpty() -> "${state.selected.size} dipilih"
+                state.folder != null -> File(state.folder!!).name
                 state.category != null -> state.category!!.title
                 state.path == state.home -> "Penyimpanan"
                 state.path == "/" -> "Root"
@@ -301,9 +326,9 @@ private fun Header(modifier: Modifier, shown: List<Item>, openDrawer: () -> Unit
             }
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
-            TextButton({ state.searching = !state.searching; state.query = "" }) { Text("🔍") }
+            IconBtn("search", "Cari") { state.searching = !state.searching; state.query = "" }
             Box {
-                TextButton({ menu = true }) { Text("⋮", fontSize = 22.sp) }
+                IconBtn("more", "Opsi lain") { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     @Composable
                     fun entry(label: String, go: () -> Unit) =
@@ -341,7 +366,8 @@ private fun Header(modifier: Modifier, shown: List<Item>, openDrawer: () -> Unit
             path.removePrefix(base).split('/').filter { it.isNotEmpty() }.forEach { part ->
                 at = at.trimEnd('/') + "/" + part
                 val target = at
-                Text("› $part", Modifier.clickable { state.open(target) }.padding(horizontal = 4.dp, vertical = 4.dp))
+                Icon(ic("chevron"), null, Modifier.size(16.dp))
+                Text(part, Modifier.clickable { state.open(target) }.padding(horizontal = 4.dp, vertical = 4.dp))
             }
         }
         if (state.searching) OutlinedTextField(state.query, { state.query = it }, Modifier.fillMaxWidth(),
@@ -363,19 +389,19 @@ private fun BottomBar(shown: List<Item>) {
     val selected = state.selected.toList()
     val clip = state.clipboard
     if (selected.isNotEmpty()) {
-        TextButton({ state.clipboard = Clip(selected, false); state.selected.clear() }) { Text("Salin") }
-        TextButton({ state.clipboard = Clip(selected, true); state.selected.clear() }) { Text("Pindah") }
-        TextButton({ dialog = Dialog.Delete(selected) }) { Text("Hapus") }
-        TextButton({ share(context, selected) }) { Text("Bagikan") }
-        TextButton({ more = true }) { Text("Lainnya") }
+        Action("copy", "Salin") { state.clipboard = Clip(selected, false); state.selected.clear() }
+        Action("move", "Pindah") { state.clipboard = Clip(selected, true); state.selected.clear() }
+        Action("delete", "Hapus") { dialog = Dialog.Delete(selected) }
+        Action("share", "Bagikan") { share(context, selected) }
+        Action("more", "Lainnya") { more = true }
     } else {
         if (clip != null) {
-            TextButton({ startPaste(state.path) }, enabled = state.category == null) { Text("Tempel (${clip.paths.size})") }
-            TextButton({ state.clipboard = null }) { Text("Batal") }
+            Action("paste", "Tempel (${clip.paths.size})", state.category == null) { startPaste(state.path) }
+            Action("close", "Batal") { state.clipboard = null }
         } else {
-            TextButton({ dialog = Dialog.NewName(true) }, enabled = state.category == null) { Text("+ Folder") }
-            TextButton({ dialog = Dialog.Sort }) { Text("Urutkan") }
-            TextButton({ openTerminalAt(state.path) }) { Text("Terminal") }
+            Action("add", "Folder", state.category == null) { dialog = Dialog.NewName(true) }
+            Action("sort", "Urutkan") { dialog = Dialog.Sort }
+            Action("terminal", "Terminal") { openTerminalAt(state.path) }
         }
     }
     if (more && selected.isNotEmpty()) {
@@ -435,8 +461,10 @@ private fun DrawerContent(close: () -> Unit) {
     val marks = remember(changes) { Prefs(context).bookmarks.sorted() }
 
     @Composable
-    fun entry(label: String, go: () -> Unit) =
-        NavigationDrawerItem(label = { Text(label) }, selected = false, onClick = { close(); go() })
+    fun entry(label: String, icon: String = "folder", go: () -> Unit) {
+        NavigationDrawerItem(icon = { Icon(ic(icon), null) },label = { Text(label) }, selected = false, onClick = { close(); go() })
+        Separator()
+    }
 
     @Composable
     fun heading(text: String) = Text(text, Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp),
@@ -445,35 +473,36 @@ private fun DrawerContent(close: () -> Unit) {
     LazyColumn(Modifier.fillMaxHeight()) {
         item {
             heading("Penyimpanan")
-            volumes.forEach { (label, dir) -> entry("💾 $label") { state.open(dir) } }
+            volumes.forEach { (label, dir) -> entry(label) { state.open(dir) } }
             listOf("Download" to "Unduhan", "DCIM" to "Kamera", "Pictures" to "Gambar", "Documents" to "Dokumen",
                 "Music" to "Musik", "Movies" to "Film").forEach { (dir, label) ->
-                entry("📂 $label") { state.open("${state.home}/$dir") }
+                entry(label) { state.open("${state.home}/$dir") }
             }
             heading("Kategori")
-            CATEGORIES.forEach { c -> entry("🏷️ ${c.title}") { state.reset(); state.category = c } }
+            CATEGORIES.forEach { c -> entry(c.title, "file") { state.reset(); state.category = c } }
             heading("Folder terbatas")
-            entry("🔒 Android/data") { state.open("${state.home}/Android/data") }
-            entry("🔒 Android/obb") { state.open("${state.home}/Android/obb") }
-            entry("🔒 Root ( / )") { state.open("/") }
+            entry("Android/data") { state.open("${state.home}/Android/data") }
+            entry("Android/obb") { state.open("${state.home}/Android/obb") }
+            entry("Root ( / )") { state.open("/") }
             if (marks.isNotEmpty()) heading("Penanda (tekan lama untuk hapus)")
             marks.forEach { m ->
-                Text("⭐ ${File(m).name.ifEmpty { "/" }}", Modifier.fillMaxWidth().combinedClickable(
+                Text(File(m).name.ifEmpty { "/" }, Modifier.fillMaxWidth().combinedClickable(
                     onClick = { close(); state.open(m) },
                     onLongClick = {
                         val p = Prefs(context)
                         p.bookmarks = p.bookmarks - m
                         Ops.refresh()
                     }).padding(28.dp, 14.dp))
+                Separator()
             }
             heading("Alat")
-            entry("🗑️ Tempat sampah") { Nav.go(Screen.Trash) }
-            entry("📊 Analisis penyimpanan") { Nav.go(Screen.Analyzer) }
-            entry("📱 Aplikasi") { Nav.go(Screen.Apps) }
-            entry("🌐 Server FTP") { Nav.go(Screen.Ftp) }
-            entry(">_ Terminal") { openTerminalAt(state.path) }
-            entry("🔌 Akses ADB / root") { Nav.go(Screen.Adb) }
-            entry("⚙️ Pengaturan") { Nav.go(Screen.Options) }
+            entry("Tempat sampah", "delete") { Nav.go(Screen.Trash) }
+            entry("Analisis penyimpanan", "sort") { Nav.go(Screen.Analyzer) }
+            entry("Aplikasi", "file") { Nav.go(Screen.Apps) }
+            entry("Server FTP", "share") { Nav.go(Screen.Ftp) }
+            entry("Terminal", "terminal") { openTerminalAt(state.path) }
+            entry("Akses ADB / root", "terminal") { Nav.go(Screen.Adb) }
+            entry("Pengaturan", "more") { Nav.go(Screen.Options) }
         }
     }
 }
@@ -613,7 +642,7 @@ private fun BrowserDialogs() {
         }
         is Dialog.Apk -> ApkDialog(d.path, close) { extract(d.path, parentOf(d.path)) }
         Dialog.Sort -> Menu("Urutkan", listOf("Nama", "Ukuran", "Tanggal", "Jenis").mapIndexed { i, label ->
-            val mark = if (Opts.sortBy == i) (if (Opts.sortDesc) " ↓" else " ↑") else ""
+            val mark = if (Opts.sortBy == i) (if (Opts.sortDesc) " (turun)" else " (naik)") else ""
             (label + mark) to {
                 Opts.sortDesc = if (Opts.sortBy == i) !Opts.sortDesc else false
                 Opts.sortBy = i
@@ -648,6 +677,7 @@ private fun ApkDialog(path: String, close: () -> Unit, explore: () -> Unit) {
         if (file != null) {
             TextButton({ close(); openExternal(context, file) }) { Text("Pasang") }
             TextButton({ close(); explore() }) { Text("Ekstrak isinya") }
+            TextButton({ close(); Nav.go(Screen.Viewer(path, Kind.ARCHIVE)) }) { Text("Lihat isinya") }
         }
     }
 }
