@@ -1,7 +1,7 @@
-package com.example.nsfile.core
+package id.web.azx.nsfile.core
 
 import android.content.Context
-import com.example.nsfile.adb.Adb
+import id.web.azx.nsfile.adb.Adb
 import java.io.Closeable
 import java.io.File
 import java.io.IOException

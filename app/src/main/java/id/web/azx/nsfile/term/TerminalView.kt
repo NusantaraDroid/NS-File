@@ -1,4 +1,4 @@
-package com.example.nsfile.term
+package id.web.azx.nsfile.term
 
 import android.content.ClipboardManager
 import android.content.Context

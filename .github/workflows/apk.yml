@@ -17,7 +17,15 @@ jobs:
         run: cargo test --manifest-path rust/Cargo.toml
       - name: Bangun native
         run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" sh rust/build.sh
+      - name: Pulihkan keystore
+        env:
+          KS_B64: ${{ secrets.NSFILE_KEYSTORE_B64 }}
+        run: echo "$KS_B64" | base64 -d > keystore.jks
       - name: Bangun APK
+        env:
+          NSFILE_STORE: keystore.jks
+          NSFILE_PASS: ${{ secrets.NSFILE_PASS }}
+          NSFILE_ALIAS: nsfile
         run: gradle assembleRelease
       - uses: actions/upload-artifact@v4
         with:

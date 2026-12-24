@@ -4,23 +4,40 @@ plugins {
   id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
-  namespace = "com.example.nsfile"
+  namespace = "id.web.azx.nsfile"
   compileSdk = 35
   defaultConfig {
-    applicationId = "com.example.nsfile"
+    applicationId = "id.web.azx.nsfile"
     minSdk = 30
     targetSdk = 35
     versionCode = 2
     versionName = "2.0"
   }
   buildFeatures { compose = true }
+  signingConfigs {
+    create("release") {
+      // Kredisi dari variabel lingkungan (CI) atau local.properties; tanpa itu pakai kunci debug.
+      val ks = System.getenv("NSFILE_STORE") ?: "keystore.jks"
+      val pass = System.getenv("NSFILE_PASS") ?: ""
+      if (pass.isNotEmpty() && File(ks).exists()) {
+        storeFile = File(ks)
+        storePassword = pass
+        keyAlias = System.getenv("NSFILE_ALIAS") ?: "nsfile"
+        keyPassword = pass
+      } else {
+        storeFile = signingConfigs.getByName("debug").storeFile
+        storePassword = signingConfigs.getByName("debug").storePassword
+        keyAlias = signingConfigs.getByName("debug").keyAlias
+        keyPassword = signingConfigs.getByName("debug").keyPassword
+      }
+    }
+  }
   buildTypes {
     release {
       // Build release jauh lebih mulus daripada debug untuk Compose.
       isMinifyEnabled = true
       isShrinkResources = true
-      // Ditandatangani kunci debug supaya langsung bisa dipasang; ganti untuk rilis publik.
-      signingConfig = signingConfigs.getByName("debug")
+      signingConfig = signingConfigs.getByName("release")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }

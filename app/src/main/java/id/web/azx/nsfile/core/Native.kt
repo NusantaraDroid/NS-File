@@ -1,4 +1,4 @@
-package com.example.nsfile.core
+package id.web.azx.nsfile.core
 
 /** Fungsi native di rust/src/jni_api.rs. */
 object Native {

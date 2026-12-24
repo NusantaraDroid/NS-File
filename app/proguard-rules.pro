@@ -5,6 +5,6 @@
 -keep class org.bouncycastle.** { *; }
 -keep class android.sun.** { *; }
 # Dipanggil lewat JNI.
--keep class com.example.nsfile.core.Native { *; }
+-keep class id.web.azx.nsfile.core.Native { *; }
 # Kelas opsional yang tidak ada di Android.
 -ignorewarnings

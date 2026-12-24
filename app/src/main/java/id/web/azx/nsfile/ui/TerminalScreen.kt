@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
-package com.example.nsfile.ui
+package id.web.azx.nsfile.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -11,11 +11,11 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
-import com.example.nsfile.adb.Adb
-import com.example.nsfile.core.*
-import com.example.nsfile.term.TermSession
-import com.example.nsfile.term.TerminalView
-import com.example.nsfile.term.Terminals
+import id.web.azx.nsfile.adb.Adb
+import id.web.azx.nsfile.core.*
+import id.web.azx.nsfile.term.TermSession
+import id.web.azx.nsfile.term.TerminalView
+import id.web.azx.nsfile.term.Terminals
 
 object TerminalRequest {
     var cwd: String? = null

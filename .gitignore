@@ -3,3 +3,6 @@ build/
 local.properties
 rust/target/
 app/src/main/jniLibs/
+
+*.jks
+*.pass

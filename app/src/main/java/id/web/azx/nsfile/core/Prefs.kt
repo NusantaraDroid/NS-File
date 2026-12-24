@@ -1,4 +1,4 @@
-package com.example.nsfile.core
+package id.web.azx.nsfile.core
 
 import android.content.Context
 

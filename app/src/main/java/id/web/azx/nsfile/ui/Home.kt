@@ -1,4 +1,4 @@
-package com.example.nsfile.ui
+package id.web.azx.nsfile.ui
 
 import android.app.usage.StorageStatsManager
 import android.content.Context
@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
-import com.example.nsfile.core.*
+import id.web.azx.nsfile.core.*
 import dev.chrisbanes.haze.*
 import java.io.File
 import kotlinx.coroutines.*

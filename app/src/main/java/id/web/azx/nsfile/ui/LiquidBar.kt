@@ -1,4 +1,4 @@
-package com.example.nsfile.ui
+package id.web.azx.nsfile.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background

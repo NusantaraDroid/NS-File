@@ -1,10 +1,10 @@
-package com.example.nsfile.core
+package id.web.azx.nsfile.core
 
 import android.app.*
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
-import com.example.nsfile.term.Terminals
+import id.web.azx.nsfile.term.Terminals
 
 /** Layanan latar depan agar salin besar, server FTP, dan sesi terminal tidak dimatikan sistem. */
 class KeepAlive : Service() {

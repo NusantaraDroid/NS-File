@@ -40,7 +40,7 @@ RAR, klien SMB/SFTP/FTP, cloud, dua panel, brankas terenkripsi, menjadi pemilih 
 ## Struktur
 - `rust/src/ops.rs`, `arch.rs`: operasi file (dipakai langsung maupun lewat ADB/root)
 - `rust/src/pty.rs`, `term.rs`, `ftp.rs`, `bin/nsd.rs`
-- `app/src/main/java/com/example/nsfile/{core,adb,term,ui}`
+- `app/src/main/java/id/web/azx/nsfile/{core,adb,term,ui}`
 
 ## Lisensi
 Apache-2.0. Lihat berkas `LICENSE`.

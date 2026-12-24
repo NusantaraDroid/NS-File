@@ -1,4 +1,4 @@
-package com.example.nsfile.ui
+package id.web.azx.nsfile.ui
 
 import android.content.ContentValues
 import android.content.Context
@@ -18,7 +18,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.nsfile.core.*
+import id.web.azx.nsfile.core.*
 import kotlinx.coroutines.*
 
 private const val QRIS = "qris.jpg"

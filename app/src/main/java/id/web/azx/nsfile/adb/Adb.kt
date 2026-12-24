@@ -1,9 +1,9 @@
-package com.example.nsfile.adb
+package id.web.azx.nsfile.adb
 
 import android.content.Context
 import android.os.Build
-import com.example.nsfile.core.NsException
-import com.example.nsfile.core.Prefs
+import id.web.azx.nsfile.core.NsException
+import id.web.azx.nsfile.core.Prefs
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.AdbPairingRequiredException
 import io.github.muntashirakon.adb.AdbStream

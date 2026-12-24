@@ -1,4 +1,4 @@
-package com.example.nsfile
+package id.web.azx.nsfile
 
 import android.content.Intent
 import android.net.Uri
@@ -17,9 +17,9 @@ import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import com.example.nsfile.adb.Adb
-import com.example.nsfile.core.*
-import com.example.nsfile.ui.*
+import id.web.azx.nsfile.adb.Adb
+import id.web.azx.nsfile.core.*
+import id.web.azx.nsfile.ui.*
 
 class MainActivity : ComponentActivity() {
     private var granted by mutableStateOf(false)

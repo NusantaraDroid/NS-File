@@ -1,4 +1,4 @@
-package com.example.nsfile.ui
+package id.web.azx.nsfile.ui
 
 import android.annotation.SuppressLint
 import android.content.Context

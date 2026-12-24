@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
-package com.example.nsfile.ui
+package id.web.azx.nsfile.ui
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -26,7 +26,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
-import com.example.nsfile.core.*
+import id.web.azx.nsfile.core.*
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer

@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
-package com.example.nsfile.ui
+package id.web.azx.nsfile.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -32,7 +32,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.core.content.FileProvider
-import com.example.nsfile.core.*
+import id.web.azx.nsfile.core.*
 import dev.chrisbanes.haze.*
 import java.io.File
 import java.text.DateFormat

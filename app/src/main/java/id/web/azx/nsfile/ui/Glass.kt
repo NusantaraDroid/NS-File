@@ -1,4 +1,4 @@
-package com.example.nsfile.ui
+package id.web.azx.nsfile.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape

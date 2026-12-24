@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
-package com.example.nsfile.ui
+package id.web.azx.nsfile.ui
 
 import android.Manifest
 import android.content.Context
@@ -20,9 +20,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
-import com.example.nsfile.adb.Adb
-import com.example.nsfile.adb.PairingNotice
-import com.example.nsfile.core.*
+import id.web.azx.nsfile.adb.Adb
+import id.web.azx.nsfile.adb.PairingNotice
+import id.web.azx.nsfile.core.*
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface

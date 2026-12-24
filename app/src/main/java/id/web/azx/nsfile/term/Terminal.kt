@@ -1,7 +1,7 @@
-package com.example.nsfile.term
+package id.web.azx.nsfile.term
 
-import com.example.nsfile.adb.Adb
-import com.example.nsfile.core.*
+import id.web.azx.nsfile.adb.Adb
+import id.web.azx.nsfile.core.*
 import io.github.muntashirakon.adb.AdbStream
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update

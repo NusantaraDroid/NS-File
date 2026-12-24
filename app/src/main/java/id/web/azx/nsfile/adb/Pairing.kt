@@ -1,4 +1,4 @@
-package com.example.nsfile.adb
+package id.web.azx.nsfile.adb
 
 import android.app.*
 import android.content.BroadcastReceiver

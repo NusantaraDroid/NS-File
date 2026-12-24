@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalMaterial3Api::class)
 
-package com.example.nsfile.ui
+package id.web.azx.nsfile.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -20,7 +20,7 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
-import com.example.nsfile.core.*
+import id.web.azx.nsfile.core.*
 import java.io.File
 import kotlinx.coroutines.*
 

@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
-package com.example.nsfile.ui
+package id.web.azx.nsfile.ui
 
 import android.os.Environment
 import android.os.StatFs
@@ -27,8 +27,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import com.example.nsfile.adb.Adb
-import com.example.nsfile.core.*
+import id.web.azx.nsfile.adb.Adb
+import id.web.azx.nsfile.core.*
 import dev.chrisbanes.haze.*
 import java.io.File
 import kotlinx.coroutines.*
