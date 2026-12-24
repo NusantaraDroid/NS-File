@@ -222,3 +222,12 @@ fn server_ftp() {
     ftp::stop();
     assert!(!curl(&[u[0], u[1], &base]).0);
 }
+
+#[test]
+fn mount_terdalam_menang() {
+    use nscore::system::find_mount;
+    let table = "rootfs / rootfs rw 0 0\n/dev/root / ext4 ro,seclabel 0 0\n/dev/block/dm-1 /vendor erofs ro 0 0\n";
+    let m = find_mount(table, std::path::Path::new("/system/build.prop")).unwrap();
+    assert_eq!((m.point.as_str(), m.fstype.as_str(), m.readonly), ("/", "ext4", true));
+    assert_eq!(find_mount(table, std::path::Path::new("/vendor/build.prop")).unwrap().fstype, "erofs");
+}

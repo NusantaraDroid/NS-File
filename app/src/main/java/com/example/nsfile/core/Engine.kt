@@ -62,8 +62,24 @@ object Engine {
             Access.ADB -> adb(listOf(cmd) + args, onProgress ?: {})
             Access.ROOT -> root(listOf(cmd) + args, onProgress ?: {})
         }
+        return unwrap(out)
+    }
+
+    private fun unwrap(out: String): String {
         if (out.startsWith("+")) return out.substring(1)
         throw NsException(out.removePrefix("!"))
+    }
+
+    private val systemPath = Regex("^(/(system|system_ext|vendor|product|odm)(/.*)?|/(build|default)\\.prop)$")
+
+    fun isSystem(path: String): Boolean = systemPath.matches(path)
+
+    /** Perintah yang wajib root (mount, tulis file sistem); ADB shell tidak cukup. Blocking. */
+    fun asRoot(cmd: String, vararg args: String): String {
+        if (!rootAllowed || !hasRoot()) {
+            throw NsException("Butuh root. Aktifkan \"Pakai root (su)\" di Akses ADB / root. ADB saja tidak cukup.")
+        }
+        return unwrap(root(listOf(cmd) + args) {})
     }
 
     fun list(path: String): List<Item> = parseItems(call("list", listOf(path)))

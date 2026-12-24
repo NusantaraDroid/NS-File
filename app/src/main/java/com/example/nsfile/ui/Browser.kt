@@ -6,7 +6,10 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
@@ -15,6 +18,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -96,6 +101,7 @@ private sealed class Dialog {
     data class Chmod(val item: Item) : Dialog()
     data class Apk(val path: String) : Dialog()
     data object Sort : Dialog()
+    data class Remount(val path: String) : Dialog()
 }
 
 private var dialog by mutableStateOf<Dialog?>(null)
@@ -288,10 +294,7 @@ fun BrowserScreen() {
             Header(Modifier.onSizeChanged { header = it.height }.statusBarsPadding().padding(8.dp).widthIn(max = 840.dp).glass(haze),
                 selectable) { scope.launch { drawer.open() } }
 
-            Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)
-                .widthIn(max = 600.dp).glass(haze).padding(4.dp).horizontalScroll(rememberScrollState())) {
-                BottomBar(selectable)
-            }
+            BottomBar(selectable, haze)
         }
     }
     BrowserDialogs()
@@ -345,6 +348,7 @@ private fun Header(modifier: Modifier, shown: List<Item>, openDrawer: () -> Unit
                     if (state.tabs.size > 1) entry("Tutup tab") { state.closeTab() }
                     entry("Tandai folder ini") { bookmark(state.path) }
                     entry("Terminal di sini") { openTerminalAt(state.path) }
+                    entry("Remount partisi…") { dialog = Dialog.Remount(remountTarget(state.path)) }
                     entry("Segarkan") { Ops.refresh() }
                 }
             }
@@ -382,28 +386,56 @@ private fun bookmark(path: String) {
 }
 
 @Composable
-private fun BottomBar(shown: List<Item>) {
+private fun BottomBar(shown: List<Item>, haze: HazeState) {
     val context = LocalContext.current
     val state = BrowserState
     var more by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     val selected = state.selected.toList()
     val clip = state.clipboard
-    if (selected.isNotEmpty()) {
-        Action("copy", "Salin") { state.clipboard = Clip(selected, false); state.selected.clear() }
-        Action("move", "Pindah") { state.clipboard = Clip(selected, true); state.selected.clear() }
-        Action("delete", "Hapus") { dialog = Dialog.Delete(selected) }
-        Action("share", "Bagikan") { share(context, selected) }
-        Action("more", "Lainnya") { more = true }
-    } else {
-        if (clip != null) {
-            Action("paste", "Tempel (${clip.paths.size})", state.category == null) { startPaste(state.path) }
-            Action("close", "Batal") { state.clipboard = null }
-        } else {
-            Action("add", "Folder", state.category == null) { dialog = Dialog.NewName(true) }
-            Action("sort", "Urutkan") { dialog = Dialog.Sort }
-            Action("terminal", "Terminal") { openTerminalAt(state.path) }
+    val canAdd = selected.isEmpty() && clip == null && state.category == null
+    LaunchedEffect(canAdd, state.path) { adding = false }
+
+    val bar = when {
+        selected.isNotEmpty() -> listOf(
+            BarItem("copy", "Salin") { state.clipboard = Clip(selected, false); state.selected.clear() },
+            BarItem("move", "Pindah") { state.clipboard = Clip(selected, true); state.selected.clear() },
+            BarItem("delete", "Hapus") { dialog = Dialog.Delete(selected) },
+            BarItem("share", "Bagikan") { share(context, selected) },
+            BarItem("more", "Lainnya") { more = true },
+        )
+        clip != null -> listOf(
+            BarItem("paste", "Tempel (${clip.paths.size})", state.category == null) { startPaste(state.path) },
+            BarItem("close", "Batal") { state.clipboard = null },
+        )
+        else -> listOf(
+            BarItem("add", "Tambah", state.category == null) { adding = !adding },
+            BarItem("sort", "Urutkan") { adding = false; dialog = Dialog.Sort },
+            BarItem("terminal", "Terminal") { adding = false; openTerminalAt(state.path) },
+        )
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        if (adding && canAdd) {
+            // Ketuk di luar atau tombol kembali menutup pilihan.
+            BackHandler { adding = false }
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { adding = false } })
+        }
+        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)
+            .widthIn(max = (bar.size * 104).dp).fillMaxWidth()) {
+            val origin = TransformOrigin(.25f, 1f)
+            AnimatedVisibility(adding && canAdd,
+                enter = fadeIn() + scaleIn(spring(.6f, 500f), initialScale = .6f, transformOrigin = origin),
+                exit = fadeOut() + scaleOut(targetScale = .8f, transformOrigin = origin)) {
+                LiquidBar(listOf(
+                    BarItem("file", "File") { adding = false; dialog = Dialog.NewName(false) },
+                    BarItem("folder", "Folder") { adding = false; dialog = Dialog.NewName(true) },
+                ), haze, Modifier.padding(bottom = 12.dp).width(208.dp))
+            }
+            LiquidBar(bar, haze)
         }
     }
+
     if (more && selected.isNotEmpty()) {
         val single = if (selected.size == 1) shown.find { it.path == selected[0] } else null
         val actions = mutableListOf<Pair<String, () -> Unit>>()
@@ -502,7 +534,10 @@ private fun DrawerContent(close: () -> Unit) {
             entry("Server FTP", "share") { Nav.go(Screen.Ftp) }
             entry("Terminal", "terminal") { openTerminalAt(state.path) }
             entry("Akses ADB / root", "terminal") { Nav.go(Screen.Adb) }
+            entry("Remount partisi (RO/RW)", "edit") { dialog = Dialog.Remount(remountTarget(state.path)) }
+            entry("Edit build.prop", "edit") { Nav.go(Screen.Viewer("/system/build.prop", Kind.TEXT)) }
             entry("Pengaturan", "more") { Nav.go(Screen.Options) }
+            entry("Tentang", "info") { Nav.go(Screen.About) }
         }
     }
 }
@@ -641,6 +676,7 @@ private fun BrowserDialogs() {
             quick("chmod", listOf(it, d.item.path))
         }
         is Dialog.Apk -> ApkDialog(d.path, close) { extract(d.path, parentOf(d.path)) }
+        is Dialog.Remount -> RemountDialog(d.path, close)
         Dialog.Sort -> Menu("Urutkan", listOf("Nama", "Ukuran", "Tanggal", "Jenis").mapIndexed { i, label ->
             val mark = if (Opts.sortBy == i) (if (Opts.sortDesc) " (turun)" else " (naik)") else ""
             (label + mark) to {
@@ -650,6 +686,43 @@ private fun BrowserDialogs() {
             }
         }, close)
     }
+}
+
+/** Partisi folder yang sedang dibuka; di luar partisi sistem berarti /system. */
+private fun remountTarget(path: String) = if (path == "/" || Engine.isSystem(path)) path else "/system"
+
+@Composable
+private fun RemountDialog(path: String, close: () -> Unit) {
+    var info by remember { mutableStateOf<List<String>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    fun ask(cmd: String, vararg args: String) {
+        busy = true
+        Ops.scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { Engine.asRoot(cmd, *args).split('\u001f') } }
+            result.onSuccess { info = it; error = null }.onFailure { error = it.message ?: "Gagal" }
+            busy = false
+        }
+    }
+    LaunchedEffect(path) { ask("mountinfo", path) }
+    val readOnly = info?.getOrNull(2) == "1"
+    AlertDialog(onDismissRequest = close, title = { Text("Remount partisi") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                info?.let { (point, type) ->
+                    val status = if (readOnly) "RO (hanya baca)" else "RW (bisa ditulis)"
+                    Text("Partisi: $point\nFilesystem: $type\nStatus: $status")
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            if (info != null) TextButton({ ask("remount", path, if (readOnly) "rw" else "ro") }, enabled = !busy) {
+                Text(if (readOnly) "Jadikan RW" else "Jadikan RO")
+            }
+        },
+        dismissButton = { TextButton(close) { Text("Tutup") } })
 }
 
 @Composable

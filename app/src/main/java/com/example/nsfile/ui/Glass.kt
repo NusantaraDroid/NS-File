@@ -36,13 +36,16 @@ val PATHS = mapOf(
     "terminal" to "M3,5l7,7 -7,7 -1.4,-1.4L7.2,12 1.6,6.4zM12,17h10v2H12z",
     "paste" to "M8,2h8v4H8zM5,4h1v4h12V4h1a2,2 0 0 1 2,2v14a2,2 0 0 1 -2,2H5a2,2 0 0 1 -2,-2V6a2,2 0 0 1 2,-2z",
     "keyboard" to "M2,5h20v14H2zM5,8v2h2V8zM9,8v2h2V8zM13,8v2h2V8zM17,8v2h2V8zM7,14v2h10v-2z",
+    "info" to "M12,2a10,10 0 1 0 0,20a10,10 0 1 0 0,-20zM11,10h2v7h-2zM11,7h2v2h-2z",
+    "eye" to "M12,4.5C7,4.5 2.7,7.6 1,12c1.7,4.4 6,7.5 11,7.5s9.3,-3.1 11,-7.5C21.3,7.6 17,4.5 12,4.5zM12,17a5,5 0 1 1 0,-10 5,5 0 0 1 0,10zM12,9a3,3 0 1 0 0,6 3,3 0 0 0 0,-6z",
+    "reload" to "M17.65,6.35A8,8 0 1 0 19.73,14h-2.08A6,6 0 1 1 12,6c1.66,0 3.14,0.69 4.22,1.78L13,11h7V4z",
 )
 private val icons = HashMap<String, ImageVector>()
 
 fun ic(name: String): ImageVector = icons.getOrPut(name) {
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
         pathData = addPathNodes(PATHS.getValue(name)),
-        pathFillType = if (name == "keyboard") PathFillType.EvenOdd else PathFillType.NonZero,
+        pathFillType = if (name == "keyboard" || name == "eye" || name == "info") PathFillType.EvenOdd else PathFillType.NonZero,
         fill = SolidColor(Color.Black),
     ).build()
 }
@@ -50,16 +53,6 @@ fun ic(name: String): ImageVector = icons.getOrPut(name) {
 @Composable
 fun IconBtn(icon: String, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     IconButton(onClick, enabled = enabled) { Icon(ic(icon), label) }
-}
-
-@Composable
-fun Action(icon: String, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    TextButton(onClick, enabled = enabled, contentPadding = PaddingValues(12.dp, 6.dp)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(ic(icon), null)
-            Text(label, fontSize = 11.sp, maxLines = 1)
-        }
-    }
 }
 
 @Composable

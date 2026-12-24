@@ -33,6 +33,11 @@ dependencies {
   implementation("androidx.core:core-ktx:1.15.0")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
   implementation("dev.chrisbanes.haze:haze:1.3.1")
+  // Pratinjau Markdown (CommonMark + tabel, coret, daftar tugas).
+  implementation("org.commonmark:commonmark:0.24.0")
+  implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
+  implementation("org.commonmark:commonmark-ext-gfm-strikethrough:0.24.0")
+  implementation("org.commonmark:commonmark-ext-task-list-items:0.24.0")
   // Klien ADB (pairing + TLS). Versi BouncyCastle disamakan dengan yang dipakai libadb.
   implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
   implementation("org.conscrypt:conscrypt-android:2.5.3")

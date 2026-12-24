@@ -487,6 +487,9 @@ fn dispatch(cmd: &str, a: &[String]) -> io::Result<String> {
         "extract" => crate::arch::extract(p(0)?, p(1)?, s(2)?),
         "arlist" => crate::arch::list(p(0)?, s(1)?),
         "arread" => crate::arch::read_entry(p(0)?, s(1)?, s(2)?, p(3)?),
+        "mountinfo" => crate::system::info(p(0)?),
+        "remount" => crate::system::remount(p(0)?, s(1)? == "rw"),
+        "write_system" => crate::system::write_system(p(0)?, s(1)?),
         _ => Err(io::Error::other(format!("Perintah tidak dikenal: {cmd}"))),
     }
 }

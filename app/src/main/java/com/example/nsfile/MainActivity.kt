@@ -78,6 +78,7 @@ private fun App() {
         Screen.Apps -> AppsScreen()
         Screen.Ftp -> FtpScreen()
         Screen.Options -> OptionsScreen()
+        Screen.About -> AboutScreen()
         is Screen.Viewer -> key(screen) { ViewerScreen(screen) }
     } }
 

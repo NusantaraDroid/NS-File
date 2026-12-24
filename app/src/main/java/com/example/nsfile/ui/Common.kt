@@ -50,6 +50,7 @@ sealed class Screen {
     data object Apps : Screen()
     data object Ftp : Screen()
     data object Options : Screen()
+    data object About : Screen()
     data class Viewer(val path: String, val kind: Kind) : Screen()
 }
 
@@ -101,7 +102,7 @@ val ARCHIVE_EXT = setOf("zip", "7z", "tar", "gz", "bz2", "xz", "tgz", "tbz2", "t
 val TEXT_EXT = setOf("txt", "md", "json", "xml", "log", "kt", "kts", "java", "py", "rs", "sh", "conf", "cfg", "ini",
     "csv", "html", "htm", "css", "js", "ts", "yml", "yaml", "toml", "gradle", "properties", "prop", "c", "cpp",
     "h", "go", "jsx", "tsx", "mjs", "cjs", "pyw", "cc", "cxx", "hpp", "cs", "swift", "dart", "lua", "r", "pl",
-    "bash", "zsh", "ps1", "bat", "cmd", "scss", "sass", "less", "vue", "svg", "env", "gitignore", "rb", "php", "sql", "srt", "vtt", "smali")
+    "bash", "zsh", "ps1", "bat", "cmd", "scss", "sass", "less", "vue", "svg", "env", "gitignore", "rb", "php", "sql", "srt", "vtt", "smali", "markdown", "tsv")
 
 fun kindFor(ext: String): Kind? = when {
     ext in IMAGE_EXT -> Kind.IMAGE

@@ -86,7 +86,11 @@ fun readText(file: File): Loaded? {
 }
 
 fun save(origin: String, file: File, text: String) {
-    if (!Engine.needsPrivilege(origin)) {
+    if (Engine.isSystem(origin)) {
+        // Lewat helper root: pemilik, izin, dan label SELinux dipertahankan, plus ada cadangan.
+        if (text.toByteArray().size > 1_000_000) throw NsException("File sistem terlalu besar untuk disimpan")
+        Engine.asRoot("write_system", origin, text)
+    } else if (!Engine.needsPrivilege(origin)) {
         // Tulis ke file sementara lalu rename, supaya isi lama tidak hilang bila gagal.
         val tmp = File(file.parentFile, ".nsfile-save-${System.nanoTime()}")
         try {

@@ -94,13 +94,33 @@ private fun EditorScreen(doc: Doc) {
     var query by remember { mutableStateOf("") }
     val text = doc.value.text
     val editable = !doc.locked && !doc.readOnly
+    var preview by remember { mutableStateOf(false) }
+    val previewable = previewType(File(doc.origin).name) != null
+    if (preview) {
+        PreviewScreen(doc.origin, doc.file, text, doc.dirty) { preview = false }
+        return
+    }
 
     fun close() { docs.remove(doc); Nav.back() }
     fun leave() { if (doc.dirty) leaving = true else close() }
-    fun store() {
+    var confirmSystem by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    fun write() {
         val value = text
-        Ops.run("Menyimpan", { save(doc.origin, doc.file, value) }) { doc.saved = value; Ops.say("Tersimpan") }
+        var problem: String? = null
+        Ops.run("Menyimpan", {
+            try {
+                save(doc.origin, doc.file, value)
+            } catch (e: NsException) {
+                problem = e.message
+            }
+            Unit
+        }) {
+            failure = problem
+            if (problem == null) { doc.saved = value; Ops.say("Tersimpan") }
+        }
     }
+    fun store() { if (Engine.isSystem(doc.origin)) confirmSystem = true else write() }
     fun jump(at: Int, end: Int = at) {
         doc.value = doc.value.copy(selection = TextRange(at, end))
         focus.requestFocus()
@@ -137,6 +157,7 @@ private fun EditorScreen(doc: Doc) {
                 IconBtn("undo", "Urungkan", editable && doc.undo.isNotEmpty()) { doc.step(doc.undo, doc.redo) }
                 IconBtn("redo", "Ulangi", editable && doc.redo.isNotEmpty()) { doc.step(doc.redo, doc.undo) }
                 IconBtn("save", "Simpan", !doc.locked && doc.dirty) { store() }
+                if (previewable) IconBtn("eye", "Pratinjau") { preview = true }
                 IconToggleButton(editable, { doc.readOnly = !it }, enabled = !doc.locked) { Icon(ic("edit"), "Mode edit",
                     tint = LocalContentColor.current.copy(alpha = if (editable) 1f else .4f)) }
                 Box {
@@ -245,5 +266,11 @@ private fun EditorScreen(doc: Doc) {
             "Java" to "java", "Rust" to "rs", "C++" to "cpp", "HTML" to "html", "CSS" to "css", "JSON" to "json",
             "Shell" to "sh", "Teks biasa" to "txt").map { (name, ext) -> name to { doc.lang = langOf(ext) } }) { dialog = "" }
     }
+    if (confirmSystem) Confirm("Simpan file sistem?",
+        "Salah isi atau verified boot yang aktif bisa membuat HP gagal boot. " +
+            "Versi asli dicadangkan sebagai ${File(doc.origin).name}.nsfile.bak.",
+        { confirmSystem = false }) { write() }
+    // Pakai dialog, bukan toast, supaya alasan penolakan terbaca utuh.
+    failure?.let { Info("Gagal menyimpan", it, { failure = null }) }
     if (leaving) Confirm("Buang perubahan?", "Perubahan belum disimpan.", { leaving = false }) { close() }
 }
