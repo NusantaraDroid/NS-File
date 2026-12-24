@@ -16,8 +16,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import id.web.azx.nsfile.R
 import id.web.azx.nsfile.core.*
 import kotlinx.coroutines.*
 
@@ -102,6 +104,8 @@ fun AboutScreen() {
                 Text("Pengembang", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Irul Azam", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
+                Image(painterResource(R.drawable.logo_nsd), "Logo NusantaraDroid",
+                    Modifier.height(64.dp), contentScale = ContentScale.Fit)
                 Text("Support by NusantaraDroid", style = MaterialTheme.typography.titleMedium)
             }
             Button({ support = true }, Modifier.fillMaxWidth()) { Text("Dukung pengembang") }
