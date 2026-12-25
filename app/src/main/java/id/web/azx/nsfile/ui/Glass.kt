@@ -10,6 +10,12 @@ import androidx.compose.ui.graphics.vector.*
 import androidx.compose.ui.unit.*
 
 val PATHS = mapOf(
+    "archive" to "M3,3h18v4H3zM4,8h16v13H4zM9,11v2h6v-2z",
+    "check" to "M9,16.2L4.8,12l-1.4,1.4L9,19 21,7l-1.4,-1.4z",
+    "bookmark" to "M6,3h12v18l-6,-4 -6,4z",
+    "open" to "M14,3h7v7h-2V6.4l-8.3,8.3 -1.4,-1.4L17.6,5H14zM5,5h5v2H7v10h10v-3h2v5H5z",
+    "hex" to "M8.6,16.6L4,12l4.6,-4.6L10,8.8 6.8,12l3.2,3.2zM15.4,16.6L14,15.2l3.2,-3.2L14,8.8l1.4,-1.4L20,12z",
+    "extract" to "M5,18h14v2H5zM9,16h6v-6h4l-7,-7 -7,7h4z",
     "home" to "M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z",
     "pie" to "M11,2.05V13h10.95C21.45,18 17.2,22 12,22 6.48,22 2,17.52 2,12 2,6.81 6,2.55 11,2.05zM13,2.05V11h8.95C21.47,6.28 17.72,2.53 13,2.05z",
     "cube" to "M12,2l9,5 -9,5 -9,-5zM3,8.7l8.4,4.7v8.9L3,17.6zM21,8.7l-8.4,4.7v8.9l8.4,-4.7z",
@@ -66,22 +72,24 @@ fun IconBtn(icon: String, label: String, enabled: Boolean = true, onClick: () ->
 @Composable
 fun NsTheme(content: @Composable () -> Unit) {
     val dark = isDark()
-    val ink = if (dark) Color.White else Color.Black
-    val paper = if (dark) Color.Black else Color.White
-    val soft = if (dark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
-    val muted = if (dark) Color(0xFFAEAEB2) else Color(0xFF55555A)
-    val panel = if (dark) Color(0xF21C1C1E) else Color(0xF5FFFFFF)
+    val ink = if (dark) Color(0xFFF2F3F7) else Color(0xFF14161D)
+    val accent = if (dark) Color(0xFF7C9BFF) else Accent.Blue
+    val tintSoft = if (dark) Color(0xFF232C4A) else Color(0xFFE7EDFF)
+    val soft = if (dark) Color(0xFF2A2D36) else Color(0xFFE6E8F0)
+    val muted = if (dark) Color(0xFFA9ADBB) else Color(0xFF62677A)
+    val panel = if (dark) Color(0xF71A1C22) else Color(0xFAFFFFFF)
+    val page = if (dark) Color(0xFF0B0C10) else Color(0xFFF6F7FB)
     val base = (if (dark) darkColorScheme() else lightColorScheme()).copy(
-        primary = ink, onPrimary = paper, primaryContainer = soft, onPrimaryContainer = ink,
-        secondary = muted, onSecondary = paper, tertiary = muted,
-        background = if (dark) Color.Black else Color(0xFFF2F2F7), onBackground = ink,
-        surface = if (dark) Color.Black else Color(0xFFF2F2F7), onSurface = ink,
+        primary = accent, onPrimary = if (dark) Color(0xFF0B1230) else Color.White,
+        primaryContainer = tintSoft, onPrimaryContainer = ink,
+        secondary = muted, onSecondary = page, tertiary = muted,
+        background = page, onBackground = ink, surface = page, onSurface = ink,
         surfaceVariant = soft, onSurfaceVariant = muted, surfaceContainerHighest = soft,
         outline = muted, outlineVariant = soft, surfaceTint = Color.Transparent,
     )
     MaterialTheme(
         base.copy(surfaceContainer = panel, surfaceContainerHigh = panel, surfaceContainerLow = panel,
-            secondaryContainer = soft, onSecondaryContainer = ink),
+            secondaryContainer = tintSoft, onSecondaryContainer = ink),
         shapes = Shapes(extraSmall = RoundedCornerShape(18.dp), extraLarge = RoundedCornerShape(32.dp)),
         content = content,
     )

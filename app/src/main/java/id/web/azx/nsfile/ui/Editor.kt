@@ -94,7 +94,7 @@ private fun EditorScreen(doc: Doc) {
     val scope = rememberCoroutineScope()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val focus = remember { FocusRequester() }
-    var wrap by remember { mutableStateOf(true) }
+    var wrap by remember { mutableStateOf(Prefs(Engine.app).editorWrap) }
     var menu by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
@@ -185,7 +185,7 @@ private fun EditorScreen(doc: Doc) {
                         entry("search", "Cari", enabled = !doc.locked) { dialog = "find" }
                         entry("chevron", "Sintaksis") { dialog = "syntax" }
                         entry("down", "Langsung ke baris", enabled = !doc.locked) { dialog = "line" }
-                        entry("sort", "Bungkus kata", wrap, !doc.locked) { wrap = !wrap }
+                        entry("sort", "Bungkus kata", wrap, !doc.locked) { wrap = !wrap; Prefs(Engine.app).editorWrap = wrap }
                         entry("file", "Mode hanya baca", !editable, !doc.locked) { doc.readOnly = !doc.readOnly }
                         entry("close", "Tutup file") { leave() }
                     }

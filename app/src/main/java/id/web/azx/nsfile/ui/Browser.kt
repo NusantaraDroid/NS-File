@@ -70,6 +70,8 @@ object BrowserState {
     var folder by mutableStateOf<String?>(null)
     var query by mutableStateOf("")
     var searching by mutableStateOf(false)
+    /** Saringan hasil cari: 0 semua, 1 folder, 2 file. */
+    var only by mutableIntStateOf(0)
     val selected = mutableStateListOf<String>()
     var clipboard by mutableStateOf<Clip?>(null)
 
@@ -100,6 +102,7 @@ object BrowserState {
         category = null
         query = ""
         searching = false
+        only = 0
         reveal = null
         selected.clear()
     }
@@ -224,16 +227,26 @@ fun BrowserScreen() {
     val locked = listing?.locked == true
 
     LaunchedEffect(loadKey, changes, adbOn) {
-        if (state.query.isNotBlank()) delay(300)
+        if (state.query.isNotBlank()) delay(150)
         val query = state.query
         val needsAccess = withContext(Dispatchers.IO) { Engine.needsPrivilege(path) && Engine.privileged() == null }
         val result = withContext(Dispatchers.IO) {
+            val check = { ensureActive() }
             runCatching {
                 when {
-                    category != null && category.exts == null -> parseItems(Engine.call("recent", listOf(state.home)))
-                    category != null -> parseItems(Engine.call("search",
-                        listOf(state.home, query, category.exts!!.joinToString(","), "0")))
-                    query.isNotBlank() -> parseItems(Engine.call("search", listOf(path, query, "", "0")))
+                    category != null && category.exts == null -> MediaIndex.orElse(
+                        { MediaIndex.recent(state.home, check) },
+                        { parseItems(Engine.call("recent", listOf(state.home))) })
+                    category != null -> MediaIndex.orElse(
+                        { MediaIndex.search(state.home, query, category.exts, 20_000, check) },
+                        { parseItems(Engine.call("search",
+                            listOf(state.home, query, category.exts!!.joinToString(","), "0"))) })
+                    query.isNotBlank() -> {
+                        val slow = { parseItems(Engine.call("search", listOf(path, query, "", "0"))) }
+                        if (MediaIndex.covers(path))
+                            MediaIndex.orElse({ MediaIndex.search(path, query, null, 3000, check) }, slow)
+                        else slow()
+                    }
                     else -> Engine.list(path)
                 }
             }
@@ -245,7 +258,8 @@ fun BrowserScreen() {
     // Kategori dikelompokkan per folder: cukup nama foldernya, isinya tampil setelah diketuk.
     val inCategory = category?.exts != null && state.query.isBlank()
     val grouped = inCategory && state.folder == null
-    val shown = remember(items, Opts.sortBy, Opts.sortDesc, Opts.hidden, category, state.folder, grouped, inCategory) { when {
+    val shown = remember(items, Opts.sortBy, Opts.sortDesc, Opts.hidden, category, state.folder, grouped, inCategory,
+        state.only, state.query) { when {
         category != null && category.exts == null -> items
         grouped -> {
             val (loose, nested) = sorted(items).partition { parentOf(it.path) == state.home }
@@ -253,7 +267,9 @@ fun BrowserScreen() {
                 .map { (dir, files) -> Item(true, 0, files.maxOf { it.time }, 0, false, dir) }) + loose
         }
         inCategory -> sorted(items.filter { parentOf(it.path) == state.folder })
-        else -> sorted(items)
+        else -> sorted(items).filter {
+            state.query.isBlank() || state.only == 0 || it.dir == (state.only == 1)
+        }
     } }
     // Baris folder kelompok tidak boleh dipilih, supaya folder aslinya tidak ikut terhapus.
     val selectable = remember(shown, grouped) { shown.filterNot { grouped && it.dir } }
@@ -327,21 +343,29 @@ fun BrowserScreen() {
                 if (listing != null) key(scrollKey) {
                     if (Opts.grid) {
                         LazyVerticalGrid(GridCells.Adaptive(100.dp), Modifier.fillMaxSize(), gridState, contentPadding = padding) {
-                            items(shown, key = { it.path }) { f -> GridCell(f, f.path == flash, { click(f) }, { pick(f) }) }
+                            items(shown, key = { it.path }) { f ->
+                                val mark = if (state.selected.isEmpty() || grouped && f.dir) null
+                                    else f.path in state.selected
+                                GridCell(f, f.path == flash, mark, { click(f) }, { pick(f) })
+                            }
                         }
                     } else {
                         LazyColumn(Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp).fillMaxSize(), listState,
                             contentPadding = padding) {
                             items(shown, key = { it.path }) { f ->
-                                FileRow({ click(f) }, { pick(f) }, f.path in state.selected || f.path == flash) {
-                                    FileIcon(f, 36.dp, plain = true)
+                                FileRow({ click(f) }, { pick(f) }, f.path in state.selected || f.path == flash, end = 0.dp) {
+                                    FileIcon(f, 44.dp)
                                     val info = remember(f) {
                                         if (f.dir) fmtTime(f.time) else "${fmtSize(context, f.size)} · ${fmtTime(f.time)}"
                                     }
                                     RowText(if (f.link) "${f.name} (tautan)" else f.name,
                                         if (!grouped && (category?.exts == null && category != null || state.query.isNotBlank()))
                                             "$info · ${File(parentOf(f.path)).name}" else info)
-                                    IconBtn("more", "Pilih") { pick(f) }
+                                    // Mode pilih: titik tiga berganti lingkaran centang.
+                                    if (state.selected.isEmpty()) IconBtn("more", "Pilih") { pick(f) }
+                                    else if (!(grouped && f.dir)) Box(Modifier.size(48.dp), Alignment.Center) {
+                                        SelectMark(f.path in state.selected)
+                                    }
                                 }
                             }
                         }
@@ -368,17 +392,21 @@ fun BrowserScreen() {
     BrowserDialogs()
 }
 
-/** Baris daftar ringkas: tanpa kapsul, hanya garis pemisah yang mulai sejajar teks. */
+/** Baris daftar berbentuk kartu. */
 @Composable
-fun FileRow(onClick: () -> Unit, onLongClick: () -> Unit, selected: Boolean, content: @Composable RowScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth()
-        .background(if (selected) cardColor(isDark(), true) else Color.Transparent)
-        .combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, content = content)
-        HorizontalDivider(Modifier.padding(start = 64.dp), thickness = .5.dp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = .14f))
-    }
+fun FileRow(
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    selected: Boolean,
+    end: Dp = 12.dp,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = end, top = 3.dp, bottom = 3.dp)
+        .clip(RoundedCornerShape(16.dp))
+        .background(if (selected) cardColor(isDark(), true) else surfaceColor())
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        .heightIn(min = 64.dp).padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, content = content)
 }
 
 @Composable
@@ -390,15 +418,29 @@ fun RowScope.RowText(title: String, subtitle: String) {
     }
 }
 
+/** Lingkaran pilihan: kosong, atau biru bercentang bila dipilih. */
 @Composable
-private fun GridCell(item: Item, flash: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Column(Modifier.padding(4.dp).clip(RoundedCornerShape(16.dp))
-        .background(if (flash || item.path in BrowserState.selected) cardColor(isDark(), true) else Color.Transparent)
-        .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        FileIcon(item, 56.dp, plain = true)
-        Text(item.name, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
-            textAlign = TextAlign.Center)
+private fun SelectMark(checked: Boolean, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.primary
+    Box(modifier.size(24.dp).clip(CircleShape)
+        .background(if (checked) color else surfaceColor())
+        .border(2.dp, if (checked) color else MaterialTheme.colorScheme.onSurfaceVariant.copy(.5f), CircleShape),
+        contentAlignment = Alignment.Center) {
+        if (checked) Icon(ic("check"), "Dipilih", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
+    }
+}
+
+@Composable
+private fun GridCell(item: Item, flash: Boolean, mark: Boolean?, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Box(Modifier.padding(4.dp).clip(RoundedCornerShape(16.dp))
+        .background(if (flash || item.path in BrowserState.selected) cardColor(isDark(), true) else surfaceColor())
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            FileIcon(item, 60.dp)
+            Text(item.name, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
+                textAlign = TextAlign.Center)
+        }
+        if (mark != null) SelectMark(mark, Modifier.align(Alignment.TopEnd).padding(6.dp))
     }
 }
 
@@ -419,13 +461,15 @@ private fun Header(modifier: Modifier, shown: List<Item>, openDrawer: () -> Unit
             }
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
-            IconBtn("search", "Cari") { state.searching = !state.searching; state.query = "" }
+            IconBtn("search", "Cari") { state.searching = !state.searching; state.query = ""; state.only = 0 }
             Box {
                 IconBtn("more", "Opsi lain") { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     @Composable
-                    fun entry(label: String, go: () -> Unit) =
+                    fun entry(label: String, last: Boolean = false, go: () -> Unit) {
                         DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; go() })
+                        if (!last) Separator()
+                    }
                     entry("Folder baru") { dialog = Dialog.NewName(true) }
                     entry("File baru") { dialog = Dialog.NewName(false) }
                     entry("Pilih semua") { state.selected.clear(); state.selected.addAll(shown.map { it.path }) }
@@ -439,7 +483,7 @@ private fun Header(modifier: Modifier, shown: List<Item>, openDrawer: () -> Unit
                     entry("Tandai folder ini") { bookmark(state.path) }
                     entry("Terminal di sini") { openTerminalAt(state.path) }
                     entry("Remount partisi…") { dialog = Dialog.Remount(remountTarget(state.path)) }
-                    entry("Segarkan") { Ops.refresh() }
+                    entry("Segarkan", last = true) { Ops.refresh() }
                 }
             }
         }
@@ -464,8 +508,19 @@ private fun Header(modifier: Modifier, shown: List<Item>, openDrawer: () -> Unit
                 Text(part, Modifier.clickable { state.open(target) }.padding(horizontal = 4.dp, vertical = 4.dp))
             }
         }
-        if (state.searching) OutlinedTextField(state.query, { state.query = it }, Modifier.fillMaxWidth(),
-            placeholder = { Text("Cari nama file") }, singleLine = true, shape = CircleShape)
+        if (state.searching) {
+            OutlinedTextField(state.query, { state.query = it }, Modifier.fillMaxWidth(),
+                placeholder = { Text("Cari nama file") }, singleLine = true, shape = CircleShape,
+                leadingIcon = { Icon(ic("search"), null) },
+                colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = surfaceColor(),
+                    unfocusedContainerColor = surfaceColor(), unfocusedBorderColor = Color.Transparent))
+            if (state.category == null) Row {
+                listOf("Semua", "Folder", "File").forEachIndexed { i, label ->
+                    FilterChip(selected = state.only == i, onClick = { state.only = i },
+                        label = { Text(label) }, modifier = Modifier.padding(end = 6.dp))
+                }
+            }
+        }
     }
 }
 
@@ -501,6 +556,8 @@ private fun BottomBar(shown: List<Item>, haze: HazeState) {
             BarItem("close", "Batal") { state.clipboard = null },
         )
         else -> listOf(
+            BarItem("home", "Beranda") { adding = false; Nav.home() },
+            BarItem("folder", "Files") { adding = false; state.enter(state.home) },
             BarItem("add", "Tambah", state.category == null) { adding = !adding },
             BarItem("sort", "Urutkan") { adding = false; dialog = Dialog.Sort },
             BarItem("terminal", "Terminal") { adding = false; openTerminalAt(state.path) },
@@ -515,8 +572,8 @@ private fun BottomBar(shown: List<Item>, haze: HazeState) {
         }
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)
             .widthIn(max = (bar.size * 104).dp).fillMaxWidth()) {
-            val origin = TransformOrigin(.25f, 1f)
-            AnimatedVisibility(adding && canAdd,
+            val origin = TransformOrigin(.5f, 1f)
+            AnimatedVisibility(adding && canAdd, Modifier.align(Alignment.CenterHorizontally),
                 enter = fadeIn() + scaleIn(spring(.6f, 500f), initialScale = .6f, transformOrigin = origin),
                 exit = fadeOut() + scaleOut(targetScale = .8f, transformOrigin = origin)) {
                 LiquidBar(listOf(
@@ -524,7 +581,8 @@ private fun BottomBar(shown: List<Item>, haze: HazeState) {
                     BarItem("folder", "Folder") { adding = false; dialog = Dialog.NewName(true) },
                 ), haze, Modifier.padding(bottom = 12.dp).width(208.dp))
             }
-            LiquidBar(bar, haze)
+            // Penanda "Files" hanya pada bar navigasi, bukan bar aksi pilih/tempel.
+            LiquidBar(bar, haze, selected = if (selected.isEmpty() && clip == null) 1 else -1)
         }
     }
 
@@ -561,8 +619,48 @@ private fun BottomBar(shown: List<Item>, haze: HazeState) {
             actions += "Konversi file…" to { converting = selected.map { java.io.File(it) }; state.selected.clear() }
         actions += "Kompres ke ZIP" to { dialog = Dialog.Compress(selected) }
         actions += "Salin path" to { copyText(context, selected.joinToString("\n")) }
-        Menu("${selected.size} item", actions) { more = false }
+        ActionGrid("${selected.size} item", actions) { more = false }
     }
+}
+
+/** Ikon untuk tiap aksi di menu "Lainnya". */
+private val ACTION_ICONS = mapOf(
+    "Pilih semua" to "check", "Ganti nama" to "edit", "Ganti nama massal" to "edit",
+    "Properti & checksum" to "info", "Buka di tab baru" to "add", "Tandai" to "bookmark",
+    "Terminal di sini" to "terminal", "Buka dengan aplikasi lain" to "open", "Buka sebagai teks" to "file",
+    "Buka sebagai hex" to "hex", "Ekstrak di sini" to "extract", "Konversi file…" to "reload",
+    "Kompres ke ZIP" to "archive", "Salin path" to "copy",
+)
+
+/** Menu aksi dua kolom, tiap kotak dibatasi garis. */
+@Composable
+private fun ActionGrid(title: String, actions: List<Pair<String, () -> Unit>>, onDismiss: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title, maxLines = 2) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                HorizontalDivider()
+                actions.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                        row.forEachIndexed { i, (label, go) ->
+                            if (i == 1) VerticalDivider()
+                            Column(Modifier.weight(1f).fillMaxHeight().clickable { onDismiss(); go() }
+                                .padding(6.dp, 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(ic(ACTION_ICONS[label] ?: "file"), null, Modifier.size(24.dp),
+                                    tint = MaterialTheme.colorScheme.primary)
+                                Text(label, Modifier.padding(top = 6.dp), fontSize = 12.sp, lineHeight = 15.sp,
+                                    textAlign = TextAlign.Center)
+                            }
+                        }
+                        if (row.size == 1) {
+                            VerticalDivider()
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    HorizontalDivider()
+                }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Tutup") } })
 }
 
 fun openTerminalAt(path: String) {
@@ -599,6 +697,8 @@ private fun DrawerContent(close: () -> Unit) {
     LazyColumn(Modifier.fillMaxHeight()) {
         item {
             entry("Beranda", "home") { Nav.home() }
+            entry("Pengaturan", "gear") { Nav.go(Screen.Options) }
+            entry("Tentang", "info") { Nav.go(Screen.About) }
             heading("Penyimpanan")
             volumes.forEach { (label, dir) -> entry(label) { state.open(dir) } }
             listOf("Download" to "Unduhan", "DCIM" to "Kamera", "Pictures" to "Gambar", "Documents" to "Dokumen",
@@ -631,8 +731,6 @@ private fun DrawerContent(close: () -> Unit) {
             entry("Akses ADB / root", "terminal") { Nav.go(Screen.Adb) }
             entry("Remount partisi (RO/RW)", "edit") { dialog = Dialog.Remount(remountTarget(state.path)) }
             entry("Edit build.prop", "edit") { Nav.go(Screen.Viewer("/system/build.prop", Kind.TEXT)) }
-            entry("Pengaturan", "more") { Nav.go(Screen.Options) }
-            entry("Tentang", "info") { Nav.go(Screen.About) }
         }
     }
 }

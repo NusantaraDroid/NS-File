@@ -2,6 +2,9 @@
 
 package id.web.azx.nsfile.ui
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -125,10 +128,17 @@ fun AnalyzerScreen() {
         }
         LazyColumn(Modifier.weight(1f)) {
             item {
-                cats.forEach { c ->
-                    Column(Modifier.padding(16.dp, 6.dp)) {
-                        Text("${c[1]}: ${fmtSize(context, c[2].toLong())} (${c[3]} file)")
-                        LinearProgressIndicator({ c[2].toLong().toFloat() / total }, Modifier.fillMaxWidth())
+                if (cats.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(12.dp)
+                    .elevatedCard(RoundedCornerShape(22.dp)).padding(16.dp)) {
+                    DonutChart(cats.map { it[2].toLong() }, fmtSize(context, total), "terpindai",
+                        Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp))
+                    cats.forEachIndexed { i, c ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(Accent.all[i % Accent.all.size]))
+                            Text(c[1], Modifier.weight(1f).padding(start = 10.dp))
+                            Text("${fmtSize(context, c[2].toLong())} (${c[3]} file)", fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
                 if (large.isNotEmpty()) Text("File terbesar", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
@@ -394,39 +404,6 @@ fun AdbScreen() {
                     Text("  Pakai root (su), bila HP sudah di-root")
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun OptionsScreen() {
-    Page("Pengaturan") {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            Button({ Updater.check(ctx) }) { Text("Periksa pembaruan (versi ${Updater.current(ctx)})") }
-            Text("Tema")
-            Row {
-                listOf("Sistem", "Terang", "Gelap").forEachIndexed { i, label ->
-                    FilterChip(selected = Opts.theme == i, onClick = { Opts.theme = i; Opts.save() },
-                        label = { Text(label) }, modifier = Modifier.padding(end = 8.dp))
-                }
-            }
-            @Composable
-            fun toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f))
-                    Switch(value, { change(it); Opts.save() })
-                }
-            }
-            toggle("Tampilkan file tersembunyi", Opts.hidden) { Opts.hidden = it }
-            toggle("Tampilan kotak", Opts.grid) { Opts.grid = it }
-            toggle("Hapus ke tempat sampah dulu", Opts.trash) { Opts.trash = it }
-            OutlinedButton({
-                Ops.scope.launch {
-                    withContext(Dispatchers.IO) { Engine.clearBridge() }
-                    Ops.say("Cache dibersihkan")
-                }
-            }) { Text("Bersihkan cache salinan sementara") }
         }
     }
 }

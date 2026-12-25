@@ -8,12 +8,15 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -37,7 +40,7 @@ class BarItem(val icon: String, val label: String, val enabled: Boolean = true, 
  * Geser jauh ke atas/bawah lalu lepas = batal.
  */
 @Composable
-fun LiquidBar(items: List<BarItem>, haze: HazeState, modifier: Modifier = Modifier) {
+fun LiquidBar(items: List<BarItem>, haze: HazeState, modifier: Modifier = Modifier, selected: Int = -1) {
     val dark = isDark()
     val current by rememberUpdatedState(items)
     val scope = rememberCoroutineScope()
@@ -97,10 +100,12 @@ fun LiquidBar(items: List<BarItem>, haze: HazeState, modifier: Modifier = Modifi
         // Badan kaca: blur, pantulan atas-bawah, dan tepi berkilau.
         Box(Modifier.matchParentSize()
             .graphicsLayer { scaleX = 1f + .02f * press; scaleY = 1f + .05f * press }
+            // Bayangan membuat kaca tetap terlihat di atas latar putih.
+            .shadow(12.dp, CircleShape, ambientColor = Color(0x44303A5C), spotColor = Color(0x66303A5C))
             .clip(CircleShape)
-            .then(if (Opts.lowEnd) Modifier.background(if (dark) Color(0xF21C1C1E) else Color(0xF2F7F7F9))
+            .then(if (Opts.lowEnd) Modifier.background(if (dark) Color(0xE61C1C1E) else Color(0xDDF1F3F9))
             else Modifier.hazeEffect(haze, HazeStyle(backgroundColor = if (dark) Color(0xFF121212) else Color(0xFFF7F7F9),
-                tint = HazeTint(Color.White.copy(alpha = if (dark) .07f else .42f)),
+                tint = HazeTint(Color.White.copy(alpha = if (dark) .07f else .30f)),
                 blurRadius = 24.dp, noiseFactor = .02f)))
             .background(Brush.verticalGradient(
                 0f to Color.White.copy(if (dark) .14f else .55f),
@@ -109,6 +114,17 @@ fun LiquidBar(items: List<BarItem>, haze: HazeState, modifier: Modifier = Modifi
             .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(.70f), Color.White.copy(.06f),
                 Color.White.copy(.40f))), CircleShape)
             .border(.5.dp, Color.Black.copy(if (dark) 0f else .10f), CircleShape))
+
+        // Kapsul diam di belakang tab aktif.
+        if (selected >= 0) Box(Modifier.padding(4.dp).offset(x = slot * selected).width(slot).fillMaxHeight()
+            .alpha(1f - press.coerceIn(0f, 1f)).clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(Accent.Blue.copy(.08f), Accent.Blue.copy(.18f))))
+            .border(1.dp, Color.White.copy(if (dark) .25f else .80f), CircleShape))
+
+        // Garis pemisah tipis antar tombol.
+        for (i in 1 until items.size) Box(Modifier.align(Alignment.CenterStart)
+            .offset(x = 4.dp + slot * i).width(1.dp).height(32.dp)
+            .background(Color.Gray.copy(.22f)))
 
         // Lensa: muncul saat ditekan, melar mengikuti kecepatan geser.
         Box(Modifier.padding(4.dp).width(slot).fillMaxHeight()
@@ -140,8 +156,11 @@ fun LiquidBar(items: List<BarItem>, haze: HazeState, modifier: Modifier = Modifi
                     },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
-                    Icon(ic(item.icon), null)
-                    Text(item.label, fontSize = 11.sp, maxLines = 1)
+                    val tint = if (i == selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface.copy(.82f)
+                    Icon(ic(item.icon), null, tint = tint)
+                    Text(item.label, color = tint, fontSize = 11.sp, maxLines = 1,
+                        fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }

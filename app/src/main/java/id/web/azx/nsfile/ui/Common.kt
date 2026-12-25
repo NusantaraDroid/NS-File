@@ -68,7 +68,7 @@ object Nav {
 /** Pengaturan yang langsung memengaruhi tampilan. */
 object Opts {
     private var prefs: Prefs? = null
-    var theme by mutableIntStateOf(2)
+    var theme by mutableIntStateOf(1)
     var hidden by mutableStateOf(false)
     var grid by mutableStateOf(false)
     var sortBy by mutableIntStateOf(0)
@@ -123,11 +123,23 @@ fun kindFor(ext: String): Kind? = when {
     else -> null
 }
 
+private fun iconColor(item: Item) = when {
+    item.ext in IMAGE_EXT -> Accent.Green
+    item.ext in AUDIO_EXT -> Accent.Orange
+    item.ext in VIDEO_EXT -> Accent.Red
+    item.ext == "apk" -> Accent.Teal
+    item.ext in ARCHIVE_EXT -> Accent.Amber
+    item.ext in DOC_EXT -> Accent.Blue
+    else -> Accent.Slate
+}
+
 private fun iconName(item: Item) = when {
     item.dir -> "folder"
     item.ext in IMAGE_EXT -> "image"
     item.ext in AUDIO_EXT -> "music"
     item.ext in VIDEO_EXT -> "video"
+    item.ext == "apk" -> "cube"
+    item.ext in ARCHIVE_EXT -> "archive"
     else -> "file"
 }
 
@@ -205,7 +217,7 @@ private object Thumbs {
 }
 
 @Composable
-fun FileIcon(item: Item, size: Dp, plain: Boolean = false) {
+fun FileIcon(item: Item, size: Dp) {
     val context = LocalContext.current
     val key = "${item.path}:${item.time}"
     val bitmap by produceState<Bitmap?>(Thumbs.cache.get(key), key) {
@@ -217,13 +229,14 @@ fun FileIcon(item: Item, size: Dp, plain: Boolean = false) {
     }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         val b = bitmap
-        if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
+        if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
             contentScale = ContentScale.Crop)
-        else if (!item.dir && langOf(item.path.substringAfterLast('/')) != null)
+        else if (item.dir) FolderGlyph(folderColor(item.name), size)
+        else if (langOf(item.path.substringAfterLast('/')) != null)
             Badge(langOf(item.path.substringAfterLast('/'))!!, size)
         else Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (plain) 0f else .16f)), contentAlignment = Alignment.Center) {
-            Icon(ic(iconName(item)), null, Modifier.size(size * if (plain) .82f else .58f), tint = MaterialTheme.colorScheme.primary)
+            .background(iconColor(item).copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+            Icon(ic(iconName(item)), null, Modifier.size(size * .58f), tint = iconColor(item))
         }
     }
 }
@@ -238,12 +251,12 @@ fun isDark(): Boolean = when (Opts.theme) {
 @Composable
 fun Backdrop(modifier: Modifier = Modifier.fillMaxSize()) {
     val dark = isDark()
-    // Netral: cahaya abu-abu halus supaya efek kaca tetap terlihat.
+    // Cahaya biru sangat halus supaya efek kaca tetap terlihat.
     Canvas(modifier) {
-        drawRect(if (dark) Color.Black else Color(0xFFF2F2F7))
+        drawRect(if (dark) Color(0xFF0B0C10) else Color(0xFFF6F7FB))
         fun glow(x: Float, y: Float) {
             val o = Offset(size.width * x, size.height * y)
-            val color = if (dark) Color.White.copy(alpha = .09f) else Color.Black.copy(alpha = .05f)
+            val color = Accent.Blue.copy(alpha = if (dark) .10f else .05f)
             drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), o, size.width), size.width, o)
         }
         glow(0f, 0f)
@@ -264,9 +277,9 @@ fun Modifier.glass(haze: HazeState): Modifier {
 }
 
 fun cardColor(dark: Boolean, selected: Boolean = false): Color = when {
-    selected -> Color.Gray.copy(alpha = .38f)
-    dark -> Color.White.copy(.10f)
-    else -> Color.White.copy(.70f)
+    selected -> Accent.Blue.copy(alpha = if (dark) .34f else .14f)
+    dark -> Color.White.copy(.08f)
+    else -> Color.White
 }
 
 @Composable

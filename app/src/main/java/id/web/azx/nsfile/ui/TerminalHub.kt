@@ -39,7 +39,7 @@ private fun Line(title: String, sub: String = "", content: @Composable RowScope.
 @Composable
 private fun Head(text: String) = Text(text, Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleMedium)
 
-private fun allowBattery(context: Context) {
+internal fun allowBattery(context: Context) {
     if (context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) return
     runCatching {
         context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,

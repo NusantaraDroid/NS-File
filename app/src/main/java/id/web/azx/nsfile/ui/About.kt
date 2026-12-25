@@ -2,7 +2,9 @@ package id.web.azx.nsfile.ui
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.foundation.*
@@ -24,6 +26,14 @@ import id.web.azx.nsfile.core.*
 import kotlinx.coroutines.*
 
 private const val QRIS = "qris.jpg"
+private const val TIKTOK = "https://www.tiktok.com/@azxgov"
+private const val CHANNEL = "https://whatsapp.com/channel/0029VbEFUuxCBtx7fbNUhF0M"
+
+/** Buka tautan; Android mengarahkannya ke aplikasinya bila terpasang, kalau tidak ke browser. */
+private fun openLink(context: Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        .onFailure { Ops.say("Tidak bisa membuka tautan") }
+}
 
 /**
  * Semua gambar dikocok lalu dipakai bergiliran, jadi tidak muncul gambar yang sama dua kali
@@ -103,12 +113,17 @@ fun AboutScreen() {
                 .padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Pengembang", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Irul Azam", style = MaterialTheme.typography.titleMedium)
+                Text("Follow TikTok @azxgov", Modifier.clickable { openLink(context, TIKTOK) }.padding(vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(8.dp))
                 Image(painterResource(R.drawable.logo_nsd), "Logo NusantaraDroid",
                     Modifier.height(64.dp), contentScale = ContentScale.Fit)
                 Text("Support by NusantaraDroid", style = MaterialTheme.typography.titleMedium)
             }
             Button({ support = true }, Modifier.fillMaxWidth()) { Text("Dukung pengembang") }
+            OutlinedButton({ openLink(context, CHANNEL) }, Modifier.fillMaxWidth()) { Text("Gabung saluran") }
+            Text("Ikuti saluran NusantaraDroid di WhatsApp", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center)
         }
     }
 

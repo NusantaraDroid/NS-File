@@ -362,7 +362,7 @@ private fun ArchiveViewer(path: String) {
                 items(nodes, key = { it.name }) { node ->
                     FileRow({ if (node.folder) go("$dir${node.name}/") else preview(node.entry, password) }, {}, false) {
                         // Path semu: ikon sama seperti daftar biasa, tanpa thumbnail.
-                        FileIcon(Item(node.folder, node.size, 0, 0, false, "zip:/$dir${node.name}"), 36.dp, plain = true)
+                        FileIcon(Item(node.folder, node.size, 0, 0, false, "zip:/$dir${node.name}"), 44.dp)
                         RowText(node.name, if (node.folder) "Folder" else fmtSize(context, node.size))
                     }
                 }
