@@ -27,10 +27,10 @@ jobs:
           if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
             echo "::error::Secret NSFILE_KEYSTORE_B64 / NSFILE_PASS belum diisi"; exit 1
           fi
-          echo "$KS_B64" | base64 -d > keystore.jks
+          echo "$KS_B64" | base64 -d > "$GITHUB_WORKSPACE/keystore.jks"
       - name: Bangun APK
         env:
-          NSFILE_STORE: keystore.jks
+          NSFILE_STORE: ${{ github.workspace }}/keystore.jks
           NSFILE_PASS: ${{ secrets.NSFILE_PASS }}
           NSFILE_ALIAS: nsfile
         run: gradle assembleRelease
