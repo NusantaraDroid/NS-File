@@ -76,10 +76,11 @@ fun TerminalScreen() {
                     }
                     HorizontalDivider(color = Color.White.copy(.1f))
                     Text("SESI BARU", Modifier.padding(16.dp, 8.dp), fontSize = 11.sp, color = Color(0xFF9AA5B5))
+                    @Composable
                     fun dentry(label: String, icon: String, enabled: Boolean = true, go: () -> Unit) =
                         NavigationDrawerItem(label = { Text(label, color = if (enabled) Color.White else Color(0xFF666666)) },
                             icon = { Icon(ic(icon), null, Modifier.size(18.dp), tint = Color(0xFF9AA5B5)) },
-                            selected = false, enabled = enabled, onClick = { scope.launch { drawer.close() }; go() })
+                            selected = false, onClick = { if (enabled) { scope.launch { drawer.close() }; go() } })
                     dentry("Shell biasa", "terminal") { start(Access.APP, cwd) }
                     dentry("Shell ADB", "drive", adbOn) { start(Access.ADB, cwd) }
                     dentry("Shell root", "cube", Engine.rootAllowed) { start(Access.ROOT, cwd) }
