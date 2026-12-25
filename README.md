@@ -44,4 +44,4 @@ RAR, klien SMB/SFTP/FTP, cloud, dua panel, brankas terenkripsi, menjadi pemilih 
 - `app/src/main/java/id/web/azx/nsfile/{core,adb,term,ui}`
 
 ## Lisensi
-Apache-2.0. Lihat berkas `LICENSE`.
+Copyright © 2026 Irul Azam (NusantaraDroid). Proyek NS-File dirilis di bawah lisensi Apache-2.0. Lihat berkas `LICENSE`.
