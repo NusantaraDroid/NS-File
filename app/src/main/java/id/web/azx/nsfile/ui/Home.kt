@@ -100,10 +100,7 @@ fun HomeScreen() {
                                 Text("dari ${size(total)}", color = muted, fontSize = 13.sp)
                             }
                         }
-                        LinearProgressIndicator(
-                            { if (total > 0) ((total - free).toFloat() / total).coerceIn(0f, 1f) else 0f },
-                            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp).height(8.dp),
-                            color = GRAY, drawStopIndicator = {}, gapSize = 0.dp)
+                        StorageBar(total, total - free, changes)
                         Text("${size(free)} tersedia", color = muted, fontSize = 13.sp)
                     }
 
@@ -191,5 +188,61 @@ private fun Source(icon: String, label: String, go: () -> Unit) {
         }
         Text(label, Modifier.weight(1f).padding(start = 14.dp), maxLines = 1, fontSize = 14.sp)
         Icon(ic("chevron"), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private val SEGMENT_COLORS = listOf(Color(0xFF4CAF50), Color(0xFFE53935), Color(0xFFFF9800), Color(0xFF2196F3),
+    Color(0xFF9C27B0), Color(0xFFFFC107), Color(0xFF00BCD4), GRAY)
+
+/** Hasil pindai terakhir, supaya warna langsung tampil saat kembali ke beranda. */
+private var usageCache by mutableStateOf<LongArray?>(null)
+
+/** Byte per kategori di penyimpanan bersama; elemen terakhir = file lainnya. */
+private fun CoroutineScope.scanUsage(home: String): LongArray {
+    val types = CATEGORIES.mapNotNull { it.exts }
+    val sum = LongArray(types.size + 1)
+    File(home).walkTopDown().forEach { f ->
+        ensureActive()
+        if (f.isFile) {
+            val ext = f.extension.lowercase()
+            val i = types.indexOfFirst { ext in it && ext != "ts" }
+            sum[if (i < 0) types.size else i] += f.length()
+        }
+    }
+    return sum
+}
+
+@Composable
+private fun StorageBar(total: Long, used: Long, changes: Any?) {
+    val context = LocalContext.current
+    LaunchedEffect(changes) { usageCache = withContext(Dispatchers.IO) { scanUsage(BrowserState.home) } }
+    val scan = usageCache
+    val names = CATEGORIES.filter { it.exts != null }.map { it.title } + "Lainnya" + "Sistem & aplikasi"
+    // Sisa dari yang terpakai (tidak bisa dipindai) dianggap sistem dan aplikasi.
+    val parts = if (scan == null) emptyList() else scan.toList() + (used - scan.sum()).coerceAtLeast(0)
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp).height(10.dp).clip(RoundedCornerShape(5.dp))
+        .background(GRAY.copy(.25f))) {
+        val shown = if (scan == null) listOf(used to GRAY) else parts.mapIndexed { i, b -> b to SEGMENT_COLORS[i] }
+        var drawn = 0f
+        if (total > 0) shown.forEach { (bytes, color) ->
+            val w = (bytes.toFloat() / total).coerceIn(0f, 1f - drawn)
+            if (w > 0f) {
+                drawn += w
+                Box(Modifier.weight(w).fillMaxHeight().background(color))
+            }
+        }
+        if (drawn < 1f) Spacer(Modifier.weight(1f - drawn))
+    }
+    if (scan == null) Text("Menghitung isi…", fontSize = 12.sp)
+    else parts.indices.filter { parts[it] > 0 }.chunked(2).forEach { pair ->
+        Row(Modifier.fillMaxWidth()) {
+            pair.forEach { i ->
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(SEGMENT_COLORS[i]))
+                    Text(" ${names[i]} ${Formatter.formatShortFileSize(context, parts[i])}", fontSize = 12.sp, maxLines = 1)
+                }
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
     }
 }

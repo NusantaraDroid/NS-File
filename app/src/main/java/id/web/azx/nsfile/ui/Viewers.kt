@@ -2,6 +2,9 @@
 
 package id.web.azx.nsfile.ui
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.delay
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
@@ -112,6 +115,8 @@ fun save(origin: String, file: File, text: String) {
 private fun ImageViewer(start: String) {
     val context = LocalContext.current
     var path by remember { mutableStateOf(start) }
+    var editing by remember { mutableStateOf(false) }
+    if (editing) return PhotoEditor(File(path)) { editing = false }
     val siblings by produceState(listOf(start), start) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -153,6 +158,7 @@ private fun ImageViewer(start: String) {
             verticalAlignment = Alignment.CenterVertically) {
             TextButton({ path = siblings[index - 1] }, enabled = index > 0) { Text("Sebelumnya") }
             Text("${index + 1} / ${siblings.size}")
+            TextButton({ editing = true }) { Text("Edit") }
             TextButton({ path = siblings[index + 1] }, enabled = index >= 0 && index < siblings.lastIndex) {
                 Text("Berikutnya")
             }
@@ -160,25 +166,61 @@ private fun ImageViewer(start: String) {
     }
 }
 
+private fun clock(ms: Int): String {
+    val t = ms / 1000
+    return if (t >= 3600) "%d:%02d:%02d".format(t / 3600, t / 60 % 60, t % 60) else "%d:%02d".format(t / 60, t % 60)
+}
+
 @Composable
 private fun MediaViewer(file: File) {
-    Page(file.name) {
+    var video by remember { mutableStateOf<VideoView?>(null) }
+    var position by remember { mutableFloatStateOf(0f) }
+    var duration by remember { mutableIntStateOf(0) }
+    var playing by remember { mutableStateOf(false) }
+    var drag by remember { mutableStateOf<Float?>(null) }
+    var editing by remember { mutableStateOf(false) }
+    if (editing) return VideoEditor(file) { editing = false }
+    // Posisi dibaca tiap frame supaya garis waktu bergerak halus.
+    LaunchedEffect(video) {
+        while (true) {
+            video?.let {
+                playing = it.isPlaying
+                if (duration > 0) position = it.currentPosition.toFloat().coerceIn(0f, duration.toFloat())
+            }
+            if (playing) withFrameMillis { } else delay(200)
+        }
+    }
+    fun toggle() { video?.let { if (it.isPlaying) it.pause() else it.start() } }
+    fun skip(ms: Int) { video?.let { it.seekTo((it.currentPosition + ms).coerceIn(0, duration)) } }
+    Page(file.name, actions = {
+        if (file.extension.lowercase() in VIDEO_EXT) TextButton({ editing = true }) { Text("Edit") }
+    }) {
         AndroidView(factory = { context ->
             VideoView(context).apply {
-                val controls = MediaController(context)
-                controls.setAnchorView(this)
-                setMediaController(controls)
                 setVideoPath(file.absolutePath)
                 setOnPreparedListener {
+                    duration = it.duration.coerceAtLeast(0)
                     start()
-                    controls.show(0)
                 }
                 setOnErrorListener { _, _, _ ->
                     Ops.say("Format tidak didukung pemutar bawaan")
                     true
                 }
+                video = this
             }
-        }, modifier = Modifier.weight(1f).fillMaxWidth(), onRelease = { it.stopPlayback() })
+        }, modifier = Modifier.weight(1f).fillMaxWidth(), onRelease = { video = null; it.stopPlayback() })
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Slider(drag ?: position, { drag = it },
+                valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
+                onValueChangeFinished = { drag?.let { video?.seekTo(it.toInt()); position = it }; drag = null })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(clock((drag ?: position).toInt()), Modifier.weight(1f))
+                TextButton({ skip(-10_000) }) { Text("-10 dtk") }
+                TextButton({ toggle() }) { Text(if (playing) "Jeda" else "Putar") }
+                TextButton({ skip(10_000) }) { Text("+10 dtk") }
+                Text(clock(duration), Modifier.weight(1f), textAlign = TextAlign.End)
+            }
+        }
     }
 }
 
@@ -318,13 +360,10 @@ private fun ArchiveViewer(path: String) {
         else key(dir) {
             LazyColumn(Modifier.weight(1f)) {
                 items(nodes, key = { it.name }) { node ->
-                    Tile({ if (node.folder) go("$dir${node.name}/") else preview(node.entry, password) }) {
-                        val type = if (node.folder) null else langOf(node.name)
-                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                            if (type != null) Badge(type, 40.dp)
-                            else Icon(ic(if (node.folder) "folder" else "file"), null, Modifier.size(28.dp))
-                        }
-                        Label(node.name, if (node.folder) "" else fmtSize(context, node.size))
+                    FileRow({ if (node.folder) go("$dir${node.name}/") else preview(node.entry, password) }, {}, false) {
+                        // Path semu: ikon sama seperti daftar biasa, tanpa thumbnail.
+                        FileIcon(Item(node.folder, node.size, 0, 0, false, "zip:/$dir${node.name}"), 36.dp, plain = true)
+                        RowText(node.name, if (node.folder) "Folder" else fmtSize(context, node.size))
                     }
                 }
             }

@@ -2,6 +2,7 @@
 
 package id.web.azx.nsfile.ui
 
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -250,6 +251,23 @@ private fun EditorScreen(doc: Doc) {
                         VisualTransformation {
                             TransformedText(if (it.length <= 40_000) highlight(it.text, doc.lang, dark) else it,
                                 OffsetMapping.Identity)
+                        }
+                    }
+                    // Saat blok teks ditarik mendekati tepi, tampilan ikut bergulir.
+                    val density = LocalDensity.current
+                    LaunchedEffect(doc, height) {
+                        var old = doc.value.selection
+                        snapshotFlow { doc.value.selection }.collect { sel ->
+                            val at = if (sel.end != old.end) sel.end else sel.start
+                            old = sel
+                            val l = layout ?: return@collect
+                            if (sel.collapsed || sel.min == 0 && sel.max == doc.value.text.length) return@collect
+                            val line = l.getLineForOffset(at.coerceAtMost(l.layoutInput.text.length))
+                            val (pad, zone, view) = with(density) { Triple(8.dp.toPx(), 48.dp.toPx(), height.toPx()) }
+                            val top = pad + l.getLineTop(line) - doc.scroll.value
+                            val bottom = pad + l.getLineBottom(line) - doc.scroll.value
+                            if (bottom > view - zone) doc.scroll.scrollBy(bottom - view + zone)
+                            else if (top < zone) doc.scroll.scrollBy(top - zone)
                         }
                     }
                     val current = MaterialTheme.colorScheme.onBackground.copy(alpha = .08f)

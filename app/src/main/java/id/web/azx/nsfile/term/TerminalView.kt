@@ -40,7 +40,7 @@ class TerminalView(context: Context) : View(context) {
     var alt = false
     var onModifiersUsed: () -> Unit = {}
 
-    private var fontSize = 13f * resources.displayMetrics.scaledDensity
+    private var fontSize = TermOptions.font * resources.displayMetrics.scaledDensity
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE }
     private val fill = Paint()
     private var cellW = 1f

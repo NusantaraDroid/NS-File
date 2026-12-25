@@ -14,6 +14,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import id.web.azx.nsfile.adb.Adb
 import id.web.azx.nsfile.core.*
 import id.web.azx.nsfile.term.TermSession
+import id.web.azx.nsfile.term.TermOptions
 import id.web.azx.nsfile.term.TerminalView
 import id.web.azx.nsfile.term.Terminals
 
@@ -36,6 +37,9 @@ fun TerminalScreen() {
     var alt by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val cwd = TerminalRequest.cwd ?: BrowserState.path
+    var page by remember { mutableIntStateOf(0) }
+    if (page == 1) return ModulePage { page = 0 }
+    if (page == 2) return TerminalSettings { page = 0 }
 
     // Sekali per kunjungan: buka sesi bila belum ada, atau bila diminta "terminal di sini".
     LaunchedEffect(Unit) {
@@ -55,10 +59,12 @@ fun TerminalScreen() {
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                         sessions.forEach { s ->
                             TextButton({ TerminalRequest.current = s.id }) {
-                                Text("${s.kind.label} ${s.id}", color = if (s === session) Color(0xFFFFFFFF) else Color.Gray)
+                                Text(s.title, color = if (s === session) Color(0xFFFFFFFF) else Color.Gray)
                             }
                         }
                     }
+                    TextButton({ page = 1 }) { Text("Modul") }
+                    TextButton({ page = 2 }) { Text("⚙") }
                     Box {
                         IconBtn("add", "Sesi baru") { menu = true }
                         DropdownMenu(menu, { menu = false }) {
@@ -79,6 +85,7 @@ fun TerminalScreen() {
                         factory = { c ->
                             TerminalView(c).also {
                                 view = it
+                                it.keepScreenOn = TermOptions.awake
                                 it.post { it.showKeyboard() }
                             }
                         },

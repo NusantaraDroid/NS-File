@@ -11,7 +11,9 @@ import java.util.concurrent.Executors
  * Sesi shell asli. Biasa = /system/bin/sh di PTY (uid aplikasi), ADB = shell adbd (uid shell),
  * Root = su di PTY.
  */
-class TermSession(val kind: Access, private val cwd: String, val id: Int) {
+class TermSession(val kind: Access, private val cwd: String, val id: Int,
+    val module: Module? = null, private val initial: String? = null) {
+    val title = "${module?.label ?: kind.label} $id"
     private val handle = Native.termNew(24, 80)
     private var fd = -1
     private var pid = -1
@@ -54,7 +56,9 @@ class TermSession(val kind: Access, private val cwd: String, val id: Int) {
         env["HOME"] = Engine.app.filesDir.absolutePath
         env["TMPDIR"] = Engine.app.cacheDir.absolutePath
         val argv = if (kind == Access.ROOT) arrayOf("/system/bin/sh", "-c", "exec su") else arrayOf("/system/bin/sh")
-        val r = Native.ptySpawn(argv, env.map { "${it.key}=${it.value}" }.toTypedArray(), cwd, rows, cols)
+        val launch = module?.let { Modules.launch(it, TermOptions.sdcard) }
+        launch?.let { env.putAll(it.second) }
+        val r = Native.ptySpawn(launch?.first ?: argv, env.map { "${it.key}=${it.value}" }.toTypedArray(), cwd, rows, cols)
         if (r < 0) throw NsException("Tidak bisa membuat PTY")
         synchronized(this) {
             fd = r.toInt()
@@ -62,6 +66,7 @@ class TermSession(val kind: Access, private val cwd: String, val id: Int) {
             Native.ptyResize(fd, rows, cols)
         }
         if (!alive) Native.ptyKill(pid)
+        initial?.let { send("$it\r") }
         val buf = ByteArray(8192)
         while (true) {
             val n = Native.ptyRead(fd, buf)
@@ -171,8 +176,8 @@ object Terminals {
     val sessions = MutableStateFlow<List<TermSession>>(emptyList())
     private var next = 1
 
-    fun open(kind: Access, cwd: String): TermSession {
-        val s = TermSession(kind, cwd, next++)
+    fun open(kind: Access, cwd: String, module: Module? = null, initial: String? = null): TermSession {
+        val s = TermSession(kind, cwd, next++, module, initial)
         sessions.update { it + s }
         KeepAlive.update()
         return s
@@ -183,4 +188,12 @@ object Terminals {
         sessions.update { it - session }
         KeepAlive.update()
     }
+}
+
+object TermOptions {
+    private val p get() = Engine.app.getSharedPreferences("nsfile", 0)
+    var antiKill: Boolean get() = p.getBoolean("termAntiKill", false); set(v) = p.edit().putBoolean("termAntiKill", v).apply()
+    var font: Int get() = p.getInt("termFont", 13); set(v) = p.edit().putInt("termFont", v).apply()
+    var sdcard: Boolean get() = p.getBoolean("termSd", true); set(v) = p.edit().putBoolean("termSd", v).apply()
+    var awake: Boolean get() = p.getBoolean("termAwake", false); set(v) = p.edit().putBoolean("termAwake", v).apply()
 }

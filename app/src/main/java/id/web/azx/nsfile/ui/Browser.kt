@@ -370,7 +370,7 @@ fun BrowserScreen() {
 
 /** Baris daftar ringkas: tanpa kapsul, hanya garis pemisah yang mulai sejajar teks. */
 @Composable
-private fun FileRow(onClick: () -> Unit, onLongClick: () -> Unit, selected: Boolean, content: @Composable RowScope.() -> Unit) {
+fun FileRow(onClick: () -> Unit, onLongClick: () -> Unit, selected: Boolean, content: @Composable RowScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()
         .background(if (selected) cardColor(isDark(), true) else Color.Transparent)
         .combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
@@ -382,7 +382,7 @@ private fun FileRow(onClick: () -> Unit, onLongClick: () -> Unit, selected: Bool
 }
 
 @Composable
-private fun RowScope.RowText(title: String, subtitle: String) {
+fun RowScope.RowText(title: String, subtitle: String) {
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, lineHeight = 20.sp)
         Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, lineHeight = 16.sp,
@@ -481,6 +481,8 @@ private fun BottomBar(shown: List<Item>, haze: HazeState) {
     val state = BrowserState
     var more by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var converting by remember { mutableStateOf<List<java.io.File>?>(null) }
+    converting?.let { ConvertDialog(it) { converting = null } }
     val selected = state.selected.toList()
     val clip = state.clipboard
     val canAdd = selected.isEmpty() && clip == null && state.category == null
@@ -555,6 +557,8 @@ private fun BottomBar(shown: List<Item>, haze: HazeState) {
         } else {
             actions += "Ganti nama massal" to { dialog = Dialog.BatchRename(shown.filter { it.path in selected }) }
         }
+        if (shown.none { it.dir && it.path in selected })
+            actions += "Konversi file…" to { converting = selected.map { java.io.File(it) }; state.selected.clear() }
         actions += "Kompres ke ZIP" to { dialog = Dialog.Compress(selected) }
         actions += "Salin path" to { copyText(context, selected.joinToString("\n")) }
         Menu("${selected.size} item", actions) { more = false }

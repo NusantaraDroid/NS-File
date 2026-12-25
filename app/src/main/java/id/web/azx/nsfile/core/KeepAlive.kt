@@ -9,6 +9,8 @@ import android.os.PowerManager
 import android.os.IBinder
 import id.web.azx.nsfile.term.Terminals
 import kotlinx.coroutines.*
+import android.os.Build
+import id.web.azx.nsfile.term.TermOptions
 import id.web.azx.nsfile.core.Job
 
 /** Layanan latar depan agar salin besar, server FTP, dan sesi terminal tidak dimatikan sistem. */
@@ -56,11 +58,15 @@ class KeepAlive : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == CANCEL) Ops.cancel()
-        startForeground(1, build(Ops.job.value), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        val anti = TermOptions.antiKill && Terminals.sessions.value.isNotEmpty()
+        // specialUse tidak kena batas 6 jam milik dataSync (Android 15).
+        val type = if (anti && Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        startForeground(1, build(Ops.job.value), type)
         running = true
         // CPU tetap hidup hanya saat ada operasi file atau FTP, bukan untuk terminal yang diam.
-        if (Ops.job.value != null || ftpRunning) wake?.acquire() else wake?.takeIf { it.isHeld }?.release()
-        if (ftpRunning) wifi?.acquire() else wifi?.takeIf { it.isHeld }?.release()
+        if (moduleBusy || anti || Ops.job.value != null || ftpRunning) wake?.acquire() else wake?.takeIf { it.isHeld }?.release()
+        if (moduleBusy || anti || ftpRunning) wifi?.acquire() else wifi?.takeIf { it.isHeld }?.release()
         if (!needed()) stopSelf()
         return START_NOT_STICKY
     }
@@ -78,9 +84,10 @@ class KeepAlive : Service() {
     companion object {
         private const val CANCEL = "id.web.azx.nsfile.CANCEL"
         @Volatile var ftpRunning = false
+        @Volatile var moduleBusy = false
         private var running = false
 
-        private fun needed() = Ops.job.value != null || ftpRunning || Terminals.sessions.value.isNotEmpty()
+        private fun needed() = moduleBusy || Ops.job.value != null || ftpRunning || Terminals.sessions.value.isNotEmpty()
 
         fun update() {
             val intent = Intent(Engine.app, KeepAlive::class.java)

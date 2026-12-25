@@ -10,8 +10,8 @@ android {
     applicationId = "id.web.azx.nsfile"
     minSdk = 30
     targetSdk = 35
-    versionCode = 3
-    versionName = "2.1"
+    versionCode = 4
+    versionName = "2.2"
   }
   buildFeatures { compose = true }
   signingConfigs {
@@ -68,6 +68,7 @@ dependencies {
   implementation("androidx.core:core-ktx:1.15.0")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
   implementation("dev.chrisbanes.haze:haze:1.3.1")
+  implementation("org.tukaani:xz:1.10")
   // Pratinjau Markdown (CommonMark + tabel, coret, daftar tugas).
   implementation("org.commonmark:commonmark:0.24.0")
   implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
