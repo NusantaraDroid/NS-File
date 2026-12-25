@@ -9,7 +9,8 @@ File manager Jetpack Compose + core Rust, dengan ADB nirkabel bawaan dan termina
 4. Buka folder ini di Android Studio, Sync, lalu Run.
 
 Ulangi langkah 3 setiap kode Rust berubah. Tanpa Android Studio: push ke GitHub, workflow `APK`
-akan membangun dan mengunggah `app-debug.apk`.
+akan membangun dan mengunggah APK release (artefak `NSFile-release`).
+Workflow butuh secret `NSFILE_KEYSTORE_B64` (keystore dalam base64) dan `NSFILE_PASS`; alias kunci `nsfile`.
 
 ## Fitur
 - Jelajah: daftar/kotak, thumbnail, tab, breadcrumb, penanda, kartu SD/USB, file tersembunyi, urutkan.

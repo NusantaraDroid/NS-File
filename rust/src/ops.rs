@@ -169,7 +169,7 @@ fn guard(p: &Path) -> io::Result<()> {
 }
 
 /// Salin ke file sementara lalu rename, jadi file tujuan tidak pernah setengah jadi.
-fn copy_file(src: &Path, dst: &Path, m: &Metadata) -> io::Result<()> {
+fn copy_file(src: &Path, dst: &Path, m: &Metadata, durable: bool) -> io::Result<()> {
     let tmp = dst.with_file_name(format!(".nsfile-part-{}-{}", std::process::id(), SEQ.fetch_add(1, SeqCst)));
     let result = (|| {
         let mut i = File::open(src)?;
@@ -183,7 +183,14 @@ fn copy_file(src: &Path, dst: &Path, m: &Metadata) -> io::Result<()> {
             step(n as u64);
         }
         if let Ok(t) = m.modified() { let _ = o.set_modified(t); }
-        fs::rename(&tmp, dst)
+        // Saat memindah, data harus sudah di media sebelum sumber dihapus.
+        if durable { o.sync_all()?; }
+        fs::rename(&tmp, dst)?;
+        if durable {
+            // Sinkron folder: sebagian filesystem (FUSE) menolak, jadi diabaikan.
+            if let Some(d) = dst.parent() { let _ = File::open(d).and_then(|d| d.sync_all()); }
+        }
+        Ok(())
     })();
     if result.is_err() { let _ = fs::remove_file(&tmp); }
     result
@@ -207,7 +214,9 @@ fn merge(src: &Path, dst: &Path, policy: Policy, cut: bool) -> io::Result<()> {
         if sm.is_dir() != d.is_dir() {
             return Err(io::Error::other(format!("Tidak bisa menimpa folder dengan file atau sebaliknya: {}", dst.display())));
         }
-    } else if cut && fs::rename(src, dst).is_ok() {
+    }
+    // Satu filesystem: cukup rename (juga saat menimpa file). Folder yang sudah ada digabung.
+    if cut && !(sm.is_dir() && dm.is_some()) && fs::rename(src, dst).is_ok() {
         return Ok(());
     }
     if sm.is_dir() {
@@ -224,7 +233,7 @@ fn merge(src: &Path, dst: &Path, policy: Policy, cut: bool) -> io::Result<()> {
         if dm.is_some() { fs::remove_file(dst)?; }
         symlink(target, dst)?;
     } else {
-        copy_file(src, dst, &sm)?;
+        copy_file(src, dst, &sm, cut)?;
     }
     if cut { fs::remove_file(src)?; }
     Ok(())
@@ -232,7 +241,10 @@ fn merge(src: &Path, dst: &Path, policy: Policy, cut: bool) -> io::Result<()> {
 
 fn transfer(dir: &Path, policy: Policy, srcs: &[String], cut: bool) -> io::Result<()> {
     reset();
-    if !cut { set_total(srcs.iter().map(|s| tree_size(Path::new(s)).0).sum()); }
+    // Pindah antar penyimpanan = salin, jadi butuh total. Di perangkat sama cukup rename.
+    let dev = fs::metadata(dir)?.dev();
+    set_total(srcs.iter().filter(|s| !cut || fs::symlink_metadata(s).is_ok_and(|m| m.dev() != dev))
+        .map(|s| tree_size(Path::new(s)).0).sum());
     let real_dir = fs::canonicalize(dir)?;
     for s in srcs {
         let src = Path::new(s);

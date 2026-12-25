@@ -402,6 +402,8 @@ fun AdbScreen() {
 fun OptionsScreen() {
     Page("Pengaturan") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Button({ Updater.check(ctx) }) { Text("Periksa pembaruan (versi ${Updater.current(ctx)})") }
             Text("Tema")
             Row {
                 listOf("Sistem", "Terang", "Gelap").forEachIndexed { i, label ->

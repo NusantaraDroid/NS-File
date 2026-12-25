@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
         Engine.init(this)
         Opts.load(this)
         enableEdgeToEdge()
+        if (savedInstanceState == null) receive(this, intent)
         setContent {
             NsTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -41,6 +42,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(this, intent)
     }
 
     override fun onResume() {
@@ -82,6 +88,13 @@ private fun App() {
         Screen.About -> AboutScreen()
         is Screen.Viewer -> key(screen) { ViewerScreen(screen) }
     } }
+
+    Updater.found?.let { u ->
+        AlertDialog(onDismissRequest = { Updater.found = null }, title = { Text("Versi ${u.version} tersedia") },
+            text = { Text(u.notes.take(600).ifBlank { "Unduh ${u.size / 1_000_000} MB" }) },
+            confirmButton = { TextButton({ Updater.found = null; Updater.download(context, u) }) { Text("Unduh & pasang") } },
+            dismissButton = { TextButton({ Updater.found = null }) { Text("Nanti") } })
+    }
 
     job?.let { j ->
         AlertDialog(onDismissRequest = {}, title = { Text(j.title) },

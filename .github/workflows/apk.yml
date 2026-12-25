@@ -1,5 +1,7 @@
 name: APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,7 +22,12 @@ jobs:
       - name: Pulihkan keystore
         env:
           KS_B64: ${{ secrets.NSFILE_KEYSTORE_B64 }}
-        run: echo "$KS_B64" | base64 -d > keystore.jks
+          KS_PASS: ${{ secrets.NSFILE_PASS }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
+            echo "::error::Secret NSFILE_KEYSTORE_B64 / NSFILE_PASS belum diisi"; exit 1
+          fi
+          echo "$KS_B64" | base64 -d > keystore.jks
       - name: Bangun APK
         env:
           NSFILE_STORE: keystore.jks
@@ -31,3 +38,18 @@ jobs:
         with:
           name: NSFile-release
           path: app/build/outputs/apk/release/*.apk
+
+      - name: Rilis
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          if gh release view "v$VER" >/dev/null 2>&1; then
+            echo "::notice::v$VER sudah dirilis. Naikkan versionName dan versionCode untuk rilis baru."; exit 0
+          fi
+          mkdir dist
+          for abi in arm64-v8a armeabi-v7a x86_64 universal; do
+            cp "app/build/outputs/apk/release/app-$abi-release.apk" "dist/NS-File-$VER-$abi.apk"
+          done
+          gh release create "v$VER" dist/*.apk --target "$GITHUB_SHA" --title "NS-File $VER" --generate-notes
