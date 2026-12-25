@@ -17,6 +17,7 @@ import id.web.azx.nsfile.term.TermSession
 import id.web.azx.nsfile.term.TermOptions
 import id.web.azx.nsfile.term.TerminalView
 import id.web.azx.nsfile.term.Terminals
+import kotlinx.coroutines.launch
 
 object TerminalRequest {
     var cwd: String? = null
@@ -38,6 +39,8 @@ fun TerminalScreen() {
     var menu by remember { mutableStateOf(false) }
     val cwd = TerminalRequest.cwd ?: BrowserState.path
     var page by remember { mutableIntStateOf(0) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
     if (page == 1) return ModulePage { page = 0 }
     if (page == 2) return TerminalSettings { page = 0 }
 
@@ -52,10 +55,45 @@ fun TerminalScreen() {
     val session: TermSession? = sessions.find { it.id == TerminalRequest.current } ?: sessions.lastOrNull()
 
     Box(Modifier.fillMaxSize().background(Color(0xFF000000))) {
-        CompositionLocalProvider(LocalContentColor provides Color.White) {
-            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBtn("back", "Kembali") { Nav.back() }
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            drawerContent = {
+                ModalDrawerSheet(Modifier.background(Color(0xFF141414))) {
+                    Text("Terminal NS-File", Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text("SESI", Modifier.padding(16.dp, 4.dp), fontSize = 11.sp, color = Color(0xFF9AA5B5))
+                    sessions.forEach { s ->
+                        Row(Modifier.fillMaxWidth()
+                            .background(if (s === session) Color.White.copy(.08f) else Color.Transparent)
+                            .clickable { TerminalRequest.current = s.id; scope.launch { drawer.close() } }
+                            .padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(ic("terminal"), null, Modifier.size(18.dp), tint = Color(0xFF9AA5B5))
+                            Text(s.title, Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, color = Color.White)
+                            IconButton({ Terminals.close(s) }) {
+                                Icon(ic("close"), "Tutup", Modifier.size(16.dp), tint = Color(0xFF9AA5B5))
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = Color.White.copy(.1f))
+                    Text("SESI BARU", Modifier.padding(16.dp, 8.dp), fontSize = 11.sp, color = Color(0xFF9AA5B5))
+                    fun dentry(label: String, icon: String, enabled: Boolean = true, go: () -> Unit) =
+                        NavigationDrawerItem(label = { Text(label, color = if (enabled) Color.White else Color(0xFF666666)) },
+                            icon = { Icon(ic(icon), null, Modifier.size(18.dp), tint = Color(0xFF9AA5B5)) },
+                            selected = false, enabled = enabled, onClick = { scope.launch { drawer.close() }; go() })
+                    dentry("Shell biasa", "terminal") { start(Access.APP, cwd) }
+                    dentry("Shell ADB", "drive", adbOn) { start(Access.ADB, cwd) }
+                    dentry("Shell root", "cube", Engine.rootAllowed) { start(Access.ROOT, cwd) }
+                    dentry("Atur ADB / root…", "gear") { Nav.go(Screen.Adb) }
+                    HorizontalDivider(color = Color.White.copy(.1f), modifier = Modifier.padding(vertical = 8.dp))
+                    dentry("Modul", "download") { page = 1 }
+                    dentry("Pengaturan terminal", "gear") { page = 2 }
+                }
+            }) {
+            CompositionLocalProvider(LocalContentColor provides Color.White) {
+                Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBtn("menu", "Menu terminal") { scope.launch { drawer.open() } }
+                        IconBtn("back", "Kembali") { Nav.back() }
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                         sessions.forEach { s ->
                             TextButton({ TerminalRequest.current = s.id }) {
@@ -120,6 +158,7 @@ fun TerminalScreen() {
                     key("Tempel", { view?.paste() }, false)
                     key("Salin layar", { view?.let { copyText(context, it.visibleText()) } }, false)
                     key("keyboard", { view?.showKeyboard() }, false)
+                }
                 }
             }
         }
