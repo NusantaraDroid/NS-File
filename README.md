@@ -30,6 +30,15 @@ nirkabel (pairing tidak perlu diulang).
 
 ADB memberi hak user `shell`: `Android/data`, `Android/obb`. Data privat `/data/data` butuh root.
 
+## Tangkapan layar
+
+| | | |
+|---|---|---|
+| ![Berkas](docs/berkas.jpg) | ![Beranda](docs/beranda.jpg) | ![Analisis](docs/analisis.jpg) |
+| *Berkas* | *Beranda* | *Analisis penyimpanan* |
+| ![Menu alat](docs/menu-alat.jpg) | ![FTP](docs/ftp.jpg) | ![ADB/root](docs/adb-root.jpg) |
+| *Menu alat* | *Server FTP* | *Akses ADB/root* |
+
 ## Keamanan
 - Kunci ADB aplikasi ini setara akses shell ke HP. Disimpan di penyimpanan privat, backup dimatikan.
 - Matikan Debugging nirkabel bila tidak dipakai.
