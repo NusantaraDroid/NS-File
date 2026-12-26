@@ -10,6 +10,7 @@ import android.os.IBinder
 import id.web.azx.nsfile.term.Terminals
 import kotlinx.coroutines.*
 import android.os.Build
+import androidx.core.app.ServiceCompat
 import id.web.azx.nsfile.term.TermOptions
 import id.web.azx.nsfile.core.Job
 
@@ -62,7 +63,7 @@ class KeepAlive : Service() {
         // specialUse tidak kena batas 6 jam milik dataSync (Android 15).
         val type = if (anti && Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        startForeground(1, build(Ops.job.value), type)
+        ServiceCompat.startForeground(this, 1, build(Ops.job.value), type)
         running = true
         // CPU tetap hidup hanya saat ada operasi file atau FTP, bukan untuk terminal yang diam.
         if (moduleBusy || anti || Ops.job.value != null || ftpRunning) wake?.acquire() else wake?.takeIf { it.isHeld }?.release()

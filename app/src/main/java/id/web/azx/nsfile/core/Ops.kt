@@ -4,7 +4,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
-data class Job(val title: String, val done: Long = 0, val total: Long = 0, val name: String = "")
+data class Job(val title: String, val done: Long = 0, val total: Long = 0, val name: String = "", val quiet: Boolean = false)
 
 /** Operasi panjang hidup di luar Activity, jadi tidak putus saat layar berganti. */
 object Ops {
@@ -17,15 +17,22 @@ object Ops {
     fun say(text: String) { message.value = text }
     fun refresh() = changes.update { it + 1 }
 
-    fun run(title: String, work: ((Progress) -> Unit) -> Unit, after: () -> Unit = {}) {
-        if (job.value != null) return say("Tunggu operasi sebelumnya selesai")
+    fun run(title: String, work: ((Progress) -> Unit) -> Unit, after: () -> Unit = {}) =
+        start(title, false, work, after)
+
+    /** Seperti [run], tapi tanpa dialog: halaman pemanggil menampilkan progresnya sendiri. */
+    fun background(title: String, work: ((Progress) -> Unit) -> Unit, after: () -> Unit = {}) =
+        start(title, true, work, after)
+
+    private fun start(title: String, quiet: Boolean, work: ((Progress) -> Unit) -> Unit, after: () -> Unit) {
+        job.value?.let { return say(if (it.quiet) "${it.title} masih berjalan" else "Tunggu operasi sebelumnya selesai") }
         cancelled = false
-        job.value = Job(title)
+        job.value = Job(title, quiet = quiet)
         KeepAlive.update()
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    work { p -> job.value = Job(title, p.done, p.total, p.name) }
+                    work { p -> job.value = Job(title, p.done, p.total, p.name, quiet) }
                 }
                 after()
             } catch (e: Exception) {

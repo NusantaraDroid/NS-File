@@ -100,11 +100,8 @@ fun PhotoEditor(file: File, onClose: () -> Unit) {
     LaunchedEffect(file) {
         val b = withContext(Dispatchers.IO) {
             runCatching {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d, info, _ ->
-                    d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    val big = maxOf(info.size.width, info.size.height)
-                    if (big > 4096) d.setTargetSize(info.size.width * 4096 / big, info.size.height * 4096 / big)
-                }.copy(Bitmap.Config.ARGB_8888, true)
+                // HP RAM kecil dibatasi 2048 px supaya riwayat urungkan tidak menghabiskan memori.
+                decodeImage(file, if (Opts.lowEnd) 2048 else 4096).copy(Bitmap.Config.ARGB_8888, true)
             }.getOrNull()
         }
         if (b == null) failed = true else history.add(b)

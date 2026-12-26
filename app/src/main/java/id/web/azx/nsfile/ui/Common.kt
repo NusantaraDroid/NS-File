@@ -2,17 +2,20 @@
 
 package id.web.azx.nsfile.ui
 
+import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.media.ThumbnailUtils
 import android.net.Uri
+import android.os.Build
 import android.text.format.Formatter
 import android.util.LruCache
-import android.util.Size
 import android.webkit.MimeTypeMap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -77,6 +80,9 @@ object Opts {
     /** HP RAM kecil: blur dimatikan dan thumbnail dibatasi. */
     var lowEnd = false
         private set
+
+    /** Blur asli hanya di Android 12L ke atas (batas bawaan Haze); selain itu pakai kaca tiruan. */
+    val blur: Boolean get() = !lowEnd && Build.VERSION.SDK_INT >= 32
 
     fun load(context: Context) {
         val p = Prefs(context.applicationContext)
@@ -191,13 +197,12 @@ private object Thumbs {
 
     val io = Dispatchers.IO.limitedParallelism(if (Opts.lowEnd) 2 else 4)
 
-    @Suppress("DEPRECATION")
     fun load(context: Context, item: Item): Bitmap? = runCatching {
         val file = File(item.path)
         if (!file.canRead()) return@runCatching null
         when {
-            item.ext in IMAGE_EXT -> ThumbnailUtils.createImageThumbnail(file, Size(192, 192), null)
-            item.ext in VIDEO_EXT -> ThumbnailUtils.createVideoThumbnail(file, Size(192, 192), null)
+            item.ext in IMAGE_EXT -> imageThumbnail(file)
+            item.ext in VIDEO_EXT -> videoThumbnail(file)
             item.ext == "apk" -> {
                 val pm = context.packageManager
                 val info = pm.getPackageArchiveInfo(item.path, 0)?.applicationInfo
@@ -231,7 +236,7 @@ fun FileIcon(item: Item, size: Dp) {
         val b = bitmap
         if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
             contentScale = ContentScale.Crop)
-        else if (item.dir) FolderGlyph(folderColor(item.name), size)
+        else if (item.dir) FolderGlyph(FolderColor, size)
         else if (langOf(item.path.substringAfterLast('/')) != null)
             Badge(langOf(item.path.substringAfterLast('/'))!!, size)
         else Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
@@ -250,18 +255,7 @@ fun isDark(): Boolean = when (Opts.theme) {
 
 @Composable
 fun Backdrop(modifier: Modifier = Modifier.fillMaxSize()) {
-    val dark = isDark()
-    // Cahaya biru sangat halus supaya efek kaca tetap terlihat.
-    Canvas(modifier) {
-        drawRect(if (dark) Color(0xFF0B0C10) else Color(0xFFF6F7FB))
-        fun glow(x: Float, y: Float) {
-            val o = Offset(size.width * x, size.height * y)
-            val color = Accent.Blue.copy(alpha = if (dark) .10f else .05f)
-            drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), o, size.width), size.width, o)
-        }
-        glow(0f, 0f)
-        glow(1f, .85f)
-    }
+    Box(modifier.background(MaterialTheme.colorScheme.background))
 }
 
 @Composable
@@ -269,15 +263,15 @@ fun Modifier.glass(haze: HazeState): Modifier {
     val dark = isDark()
     val shape = RoundedCornerShape(28.dp)
     return clip(shape)
-        .then(if (Opts.lowEnd) Modifier.background(if (dark) Color(0xF21C1C1E) else Color(0xF2F7F7F9))
-        else Modifier.hazeEffect(haze, HazeStyle(backgroundColor = if (dark) Color(0xFF121212) else Color(0xFFF7F7F9),
+        .then(if (!Opts.blur) Modifier.background(if (dark) Color(0xF21C1C1C) else Color(0xF2F7F7F7))
+        else Modifier.hazeEffect(haze, HazeStyle(backgroundColor = if (dark) Color(0xFF121212) else Color(0xFFF7F7F7),
             tint = HazeTint(Color.White.copy(alpha = if (dark) .08f else .50f)), blurRadius = 32.dp, noiseFactor = .03f)))
         .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(.6f),
             Color.White.copy(.05f), Color.White.copy(.3f))), shape)
 }
 
 fun cardColor(dark: Boolean, selected: Boolean = false): Color = when {
-    selected -> Accent.Blue.copy(alpha = if (dark) .34f else .14f)
+    selected -> if (dark) Color.White.copy(.18f) else Color.Black.copy(.09f)
     dark -> Color.White.copy(.08f)
     else -> Color.White
 }
@@ -327,6 +321,23 @@ fun Page(
             content()
         }
     }
+}
+
+/** Android 11+ membuka halaman "akses semua file"; Android 8–10 memunculkan dialog izin biasa. */
+@Composable
+fun FileAccessButton() {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        // Ditolak permanen: dialog tidak muncul lagi, jadi arahkan ke pengaturan aplikasi.
+        val canAskAgain = (context as? Activity)
+            ?.shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE) == true
+        if (result.values.any { !it } && !canAskAgain) openFileAccessSettings(context)
+    }
+    Button({
+        if (Build.VERSION.SDK_INT >= 30) openFileAccessSettings(context)
+        else launcher.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE))
+    }) { Text("Izinkan akses file") }
 }
 
 @Composable

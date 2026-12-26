@@ -2,9 +2,7 @@
 
 package id.web.azx.nsfile.ui
 
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
+import android.os.Build
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -106,10 +104,8 @@ fun OptionsScreen() {
                     SettingLine("Akses ADB / root", onClick = { Nav.go(Screen.Adb) })
                     SettingToggle("Sambungkan ADB otomatis", adbAuto) { adbAuto = it; Prefs(context).adbAuto = it }
                     SettingLine("Server FTP", "Akses file dari PC lewat Wi-Fi", onClick = { Nav.go(Screen.Ftp) })
-                    SettingLine("Izin akses semua file", last = true, onClick = {
-                        context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                            Uri.parse("package:${context.packageName}")))
-                    })
+                    SettingLine(if (Build.VERSION.SDK_INT >= 30) "Izin akses semua file" else "Izin penyimpanan",
+                        last = true, onClick = { openFileAccessSettings(context) })
                 }
 
                 SettingGroup("Alat") {

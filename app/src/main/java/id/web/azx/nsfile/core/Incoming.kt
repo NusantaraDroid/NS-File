@@ -20,10 +20,10 @@ fun receive(context: Context, intent: Intent) {
     }
     // Tolak file:// dan provider milik sendiri, supaya aplikasi lain tidak bisa menyuruh kita
     // menyalin file privat (mis. kunci ADB) ke folder Download.
-    val own = context.packageName + ".files"
-    val uris = sent.filter { it.scheme == "content" && it.authority?.substringAfterLast('@') != own }
+    val own = setOf(context.packageName + ".files", context.packageName + ".documents")
+    val uris = sent.filter { it.scheme == "content" && it.authority?.substringAfterLast('@') !in own }
     if (uris.isEmpty()) return Ops.say("Tidak ada file yang bisa diterima")
-    if (!Environment.isExternalStorageManager()) return Ops.say("Izinkan akses file dulu, lalu kirim ulang")
+    if (!hasFileAccess(context)) return Ops.say("Izinkan akses file dulu, lalu kirim ulang")
 
     val resolver = context.applicationContext.contentResolver
     val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NS-File")
@@ -64,6 +64,7 @@ fun receive(context: Context, intent: Intent) {
                 var i = 1
                 while (target.exists()) target = File(dir, "${name.take(dot)} (${i++})${name.drop(dot)}")
                 if (!temp.renameTo(target)) throw NsException("Gagal menyimpan $name")
+                syncMedia("touch", listOf(target.path))
                 last = target
             } finally {
                 temp.delete()

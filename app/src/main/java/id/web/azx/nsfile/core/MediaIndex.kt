@@ -1,5 +1,6 @@
 package id.web.azx.nsfile.core
 
+import android.os.Build
 import android.provider.MediaStore
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
@@ -14,13 +15,19 @@ object MediaIndex {
         Engine.volumeRoot(path) != null && !Engine.needsPrivilege(path) && "/Android/data" !in path &&
             "/Android/obb" !in path && "/.NsTrash" !in path
 
-    /** Pakai indeks, dan kembali ke cara lama kalau indeks gagal dibaca. */
-    fun <T> orElse(fast: () -> T, slow: () -> T): T = try {
-        fast()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        slow()
+    /**
+     * Pakai indeks, dan kembali ke cara lama kalau indeks gagal dibaca. Di Android 8–10 indeks sering
+     * tertinggal dari isi disk, jadi langsung pindai folder.
+     */
+    fun <T> orElse(fast: () -> T, slow: () -> T): T {
+        if (Build.VERSION.SDK_INT < 30) return slow()
+        return try {
+            fast()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            slow()
+        }
     }
 
     private fun like(text: String) = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

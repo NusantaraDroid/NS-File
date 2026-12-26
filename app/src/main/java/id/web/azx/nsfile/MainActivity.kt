@@ -1,10 +1,7 @@
 package id.web.azx.nsfile
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -30,14 +27,14 @@ class MainActivity : ComponentActivity() {
         Opts.load(this)
         enableEdgeToEdge()
         if (savedInstanceState == null) receive(this, intent)
+        // Android 8–10: cukup sekali saat dibuka, supaya dialog izin debugging tidak muncul berulang.
+        if (savedInstanceState == null && !Adb.wireless) reconnectAdb()
         setContent {
             NsTheme {
+                SystemBars()
                 Surface(Modifier.fillMaxSize()) {
                     if (granted) App() else Box(contentAlignment = Alignment.Center) {
-                        Button({
-                            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                Uri.parse("package:$packageName")))
-                        }) { Text("Izinkan akses file") }
+                        FileAccessButton()
                     }
                 }
             }
@@ -51,8 +48,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        granted = Environment.isExternalStorageManager()
-        // Sambung ulang otomatis bila sebelumnya memakai ADB dan debugging nirkabel masih menyala.
+        granted = hasFileAccess(this)
+        if (Adb.wireless) reconnectAdb()
+    }
+
+    /** Sambung ulang otomatis bila sebelumnya memakai ADB dan debugging masih menyala. */
+    private fun reconnectAdb() {
         if (Prefs(this).adbAuto && !Adb.isConnected()) {
             val app = applicationContext
             Thread { runCatching { Adb.connect(app) } }.start()
@@ -96,7 +97,7 @@ private fun App() {
             dismissButton = { TextButton({ Updater.found = null }) { Text("Nanti") } })
     }
 
-    job?.let { j ->
+    job?.takeIf { !it.quiet }?.let { j ->
         AlertDialog(onDismissRequest = {}, title = { Text(j.title) },
             text = {
                 Column {

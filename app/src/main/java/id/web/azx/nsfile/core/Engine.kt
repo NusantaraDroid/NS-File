@@ -1,6 +1,7 @@
 package id.web.azx.nsfile.core
 
 import android.content.Context
+import android.os.Build
 import id.web.azx.nsfile.adb.Adb
 import java.io.Closeable
 import java.io.File
@@ -31,6 +32,8 @@ object Engine {
     private val restricted = Regex("^/storage/(emulated/\\d+|[^/]+)/Android/(data|obb)(/.*)?$")
 
     fun isRestricted(path: String): Boolean {
+        // Android/data dan obb baru dikunci mulai Android 11.
+        if (Build.VERSION.SDK_INT < 30) return false
         val m = restricted.matchEntire(path) ?: return false
         val rest = m.groupValues[3]
         return rest != "/${app.packageName}" && !rest.startsWith("/${app.packageName}/")
@@ -62,7 +65,7 @@ object Engine {
             Access.ADB -> adb(listOf(cmd) + args, onProgress ?: {})
             Access.ROOT -> root(listOf(cmd) + args, onProgress ?: {})
         }
-        return unwrap(out)
+        return unwrap(out).also { runCatching { syncMedia(cmd, args) } }
     }
 
     private fun unwrap(out: String): String {

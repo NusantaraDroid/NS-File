@@ -173,10 +173,10 @@ private class Site(
 private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
 private fun document(body: String, dark: Boolean): String {
-    val fg = if (dark) "#e6e6e6" else "#1c1c1e"
+    val fg = if (dark) "#e6e6e6" else "#1c1c1c"
     val bg = if (dark) "#000000" else "#ffffff"
-    val line = if (dark) "#3a3a3c" else "#d1d1d6"
-    val soft = if (dark) "#1c1c1e" else "#f2f2f7"
+    val line = if (dark) "#3a3a3a" else "#d4d4d4"
+    val soft = if (dark) "#1c1c1c" else "#f2f2f2"
     val link = if (dark) "#6cb6ff" else "#0a5fd1"
     val css = "body{margin:16px;font:16px/1.6 system-ui,sans-serif;color:$fg;background:$bg;overflow-wrap:break-word}" +
         "a{color:$link}img{max-width:100%}code{font-family:monospace;background:$soft;padding:1px 4px;border-radius:4px}" +

@@ -8,10 +8,10 @@ android {
   compileSdk = 35
   defaultConfig {
     applicationId = "id.web.azx.nsfile"
-    minSdk = 30
+    minSdk = 26
     targetSdk = 35
-    versionCode = 6
-    versionName = "2.4"
+    versionCode = 7
+    versionName = "2.5"
   }
   buildFeatures { compose = true }
   signingConfigs {
@@ -49,7 +49,11 @@ android {
       isUniversalApk = true
     }
   }
-  lint { checkReleaseBuilds = false }
+  lint {
+    checkReleaseBuilds = false
+    // `gradle lintDebug` hanya memeriksa pemanggilan API yang tidak ada di Android lama.
+    checkOnly += "NewApi"
+  }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17

@@ -4,7 +4,6 @@ package id.web.azx.nsfile.ui
 
 import android.os.Environment
 import android.os.StatFs
-import android.os.storage.StorageManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.spring
@@ -27,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.core.content.pm.PackageInfoCompat
 import id.web.azx.nsfile.adb.Adb
 import id.web.azx.nsfile.core.*
 import dev.chrisbanes.haze.*
@@ -195,6 +195,9 @@ private fun delete(paths: List<String>, toTrash: Boolean) {
     }) { BrowserState.selected.clear() }
 }
 
+/** Cache milik aplikasi lain tidak dimasukkan ke kategori dan "Terbaru". */
+private fun List<Item>.outsideAppData() = filterNot { "/Android/data/" in it.path }
+
 private fun sorted(items: List<Item>): List<Item> {
     var by: Comparator<Item> = when (Opts.sortBy) {
         1 -> compareBy { it.size }
@@ -236,11 +239,11 @@ fun BrowserScreen() {
                 when {
                     category != null && category.exts == null -> MediaIndex.orElse(
                         { MediaIndex.recent(state.home, check) },
-                        { parseItems(Engine.call("recent", listOf(state.home))) })
+                        { parseItems(Engine.call("recent", listOf(state.home))).outsideAppData() })
                     category != null -> MediaIndex.orElse(
                         { MediaIndex.search(state.home, query, category.exts, 20_000, check) },
                         { parseItems(Engine.call("search",
-                            listOf(state.home, query, category.exts!!.joinToString(","), "0"))) })
+                            listOf(state.home, query, category.exts!!.joinToString(","), "0"))).outsideAppData() })
                     query.isNotBlank() -> {
                         val slow = { parseItems(Engine.call("search", listOf(path, query, "", "0"))) }
                         if (MediaIndex.covers(path))
@@ -570,8 +573,8 @@ private fun BottomBar(shown: List<Item>, haze: HazeState) {
             BackHandler { adding = false }
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { adding = false } })
         }
-        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)
-            .widthIn(max = (bar.size * 104).dp).fillMaxWidth()) {
+        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp, 8.dp)
+            .widthIn(max = 420.dp).fillMaxWidth()) {
             val origin = TransformOrigin(.5f, 1f)
             AnimatedVisibility(adding && canAdd, Modifier.align(Alignment.CenterHorizontally),
                 enter = fadeIn() + scaleIn(spring(.6f, 500f), initialScale = .6f, transformOrigin = origin),
@@ -674,12 +677,10 @@ private fun DrawerContent(close: () -> Unit) {
     val state = BrowserState
     val changes by Ops.changes.collectAsState()
     val volumes = remember(changes) {
-        context.getSystemService(StorageManager::class.java)!!.storageVolumes.mapNotNull { v ->
-            v.directory?.let { dir ->
-                val free = runCatching { StatFs(dir.path) }.getOrNull()
-                val space = free?.let { " · sisa ${fmtSize(context, it.availableBytes)} / ${fmtSize(context, it.totalBytes)}" }
-                v.getDescription(context) + (space ?: "") to dir.absolutePath
-            }
+        storageVolumes(context).map { v ->
+            val free = runCatching { StatFs(v.path) }.getOrNull()
+            val space = free?.let { " · sisa ${fmtSize(context, it.availableBytes)} / ${fmtSize(context, it.totalBytes)}" }
+            v.name + (space ?: "") to v.path
         }
     }
     val marks = remember(changes) { Prefs(context).bookmarks.sorted() }
@@ -692,7 +693,7 @@ private fun DrawerContent(close: () -> Unit) {
 
     @Composable
     fun heading(text: String) = Text(text, Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp),
-        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        style = MaterialTheme.typography.labelLarge)
 
     LazyColumn(Modifier.fillMaxHeight()) {
         item {
@@ -935,7 +936,7 @@ private fun ApkDialog(path: String, close: () -> Unit, explore: () -> Unit) {
                 val text = if (info == null || app == null) "APK tidak bisa dibaca" else {
                     app.sourceDir = file.path
                     app.publicSourceDir = file.path
-                    "${app.loadLabel(pm)}\n${info.packageName}\nVersi ${info.versionName} (${info.longVersionCode})\n" +
+                    "${app.loadLabel(pm)}\n${info.packageName}\nVersi ${info.versionName} (${PackageInfoCompat.getLongVersionCode(info)})\n" +
                         "minSdk ${app.minSdkVersion}, targetSdk ${app.targetSdkVersion}\n${fmtSize(context, file.length())}"
                 }
                 file as File? to text

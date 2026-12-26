@@ -2,6 +2,19 @@
 
 File manager Jetpack Compose + core Rust, dengan ADB nirkabel bawaan dan terminal shell.
 
+## Dukungan Android
+Android 8.0 (API 26) ke atas. Perbedaan di versi lama:
+
+| Fitur | Android 8–10 | Android 11+ |
+|---|---|---|
+| Izin file | Izin penyimpanan biasa | Akses semua file |
+| `Android/data`, `obb` | Terbuka langsung | Lewat ADB atau root |
+| ADB | `adb tcpip 5555` dari PC | Pairing nirkabel |
+| Kategori dan Terbaru | Pindai folder | Indeks media |
+| Kartu SD | Hanya baca (tulis butuh root) | Baca dan tulis |
+
+Blur kaca asli aktif di Android 12L ke atas dengan RAM 4 GB atau lebih; selain itu memakai kaca tanpa blur.
+
 ## Fitur
 - Jelajah: daftar/kotak, thumbnail, tab, breadcrumb, penanda, kartu SD/USB, file tersembunyi, urutkan.
 - Operasi: pilih banyak, salin/pindah (progres, batal, konflik), ganti nama massal, tempat sampah,
@@ -14,6 +27,10 @@ File manager Jetpack Compose + core Rust, dengan ADB nirkabel bawaan dan termina
 - Terminal: shell PTY, shell ADB, dan root.
 
 ## Akses folder terbatas
+Android 8–10: aktifkan USB debugging, jalankan `adb tcpip 5555` dari PC, lalu Akses ADB / root >
+Sambungkan dan pilih Izinkan. Ulangi setelah HP dinyalakan ulang.
+
+Android 11 ke atas:
 Menu > Akses ADB / root > Mulai pairing. Buka Debugging nirkabel > "Sambungkan perangkat dengan kode",
 lalu ketik kodenya di notifikasi. Butuh Wi-Fi. Setelah HP dinyalakan ulang, nyalakan lagi Debugging
 nirkabel (pairing tidak perlu diulang).

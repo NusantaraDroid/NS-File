@@ -8,7 +8,7 @@ use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const RS: &str = "\u{1e}";
 const TRASH: &str = ".NsTrash";
@@ -18,6 +18,8 @@ static TOTAL: AtomicU64 = AtomicU64::new(0);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static NAME: Mutex<String> = Mutex::new(String::new());
 static SEQ: AtomicU64 = AtomicU64::new(0);
+/// Hasil sementara analisis, dibaca UI selagi `analyze` masih berjalan.
+static PARTIAL: Mutex<String> = Mutex::new(String::new());
 
 pub fn progress() -> String {
     let n = NAME.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -114,7 +116,7 @@ fn search(dir: &Path, q: &str, exts: &str, min: u64) -> io::Result<String> {
         {
             out.extend(row(p));
         }
-        out.len() < 3000
+        out.len() < 20_000
     });
     Ok(out.join(RS))
 }
@@ -389,11 +391,32 @@ fn hashes(p: &Path) -> io::Result<String> {
         hex(&hash_with::<sha2::Sha256>(p, u64::MAX)?)))
 }
 
+type Cats = HashMap<&'static str, (u64, u64)>;
+type Large = BinaryHeap<Reverse<(u64, PathBuf)>>;
+
+fn summary(cats: &Cats, large: &Large) -> Vec<String> {
+    let mut out: Vec<String> = cats.iter().map(|(k, (b, n))| format!("C\u{1f}{k}\u{1f}{b}\u{1f}{n}")).collect();
+    out.extend(large.clone().into_sorted_vec().iter().map(|Reverse((s, p))| format!("L\u{1f}{s}\u{1f}{}", p.to_string_lossy())));
+    out
+}
+
+/// stage 0 = masih memindai, 1 = mencari duplikat.
+fn publish(stage: u8, rows: &[String]) {
+    let mut s = format!("S\u{1f}{stage}");
+    for r in rows {
+        s.push_str(RS);
+        s.push_str(r);
+    }
+    *PARTIAL.lock().unwrap_or_else(|e| e.into_inner()) = s;
+}
+
 fn analyze(root: &Path) -> io::Result<String> {
     reset();
     fs::read_dir(root)?;
-    let mut cats: HashMap<&str, (u64, u64)> = HashMap::new();
-    let mut large: BinaryHeap<Reverse<(u64, PathBuf)>> = BinaryHeap::new();
+    publish(0, &[]);
+    let mut last = Instant::now();
+    let mut cats = Cats::new();
+    let mut large = Large::new();
     let mut sizes: HashMap<u64, Vec<PathBuf>> = HashMap::new();
     walk(root, &mut |p, m| {
         if m.is_file() {
@@ -405,12 +428,16 @@ fn analyze(root: &Path) -> io::Result<String> {
             large.push(Reverse((m.len(), p.to_path_buf())));
             if large.len() > 40 { large.pop(); }
             if m.len() >= 102_400 { sizes.entry(m.len()).or_default().push(p.to_path_buf()); }
+            if last.elapsed().as_millis() >= 300 {
+                publish(0, &summary(&cats, &large));
+                last = Instant::now();
+            }
         }
         check().is_ok()
     });
     check()?;
-    let mut out: Vec<String> = cats.iter().map(|(k, (b, n))| format!("C\u{1f}{k}\u{1f}{b}\u{1f}{n}")).collect();
-    out.extend(large.into_sorted_vec().iter().map(|Reverse((s, p))| format!("L\u{1f}{s}\u{1f}{}", p.to_string_lossy())));
+    let mut out = summary(&cats, &large);
+    publish(1, &out);
 
     // Duplikat: ukuran sama -> 64 KB awal sama -> SHA-256 penuh sama.
     let mut same: Vec<(u64, Vec<PathBuf>)> = sizes.into_iter().filter(|(_, v)| v.len() > 1).collect();
@@ -434,6 +461,7 @@ fn analyze(root: &Path) -> io::Result<String> {
                 out.extend(d.iter().map(|p| format!("D\u{1f}{group}\u{1f}{size}\u{1f}{}", p.to_string_lossy())));
                 group += 1;
             }
+            publish(1, &out);
         }
         check()?;
     }
@@ -461,6 +489,7 @@ fn dispatch(cmd: &str, a: &[String]) -> io::Result<String> {
     let done = |r: io::Result<()>| r.map(|_| String::new());
     match cmd {
         "ping" => Ok("pong".into()),
+        "analyze_partial" => Ok(PARTIAL.lock().unwrap_or_else(|e| e.into_inner()).clone()),
         "list" => Ok(fs::read_dir(p(0)?)?.flatten().filter_map(|e| row(&e.path())).collect::<Vec<_>>().join(RS)),
         "search" => search(p(0)?, s(1)?, s(2)?, s(3)?.parse().unwrap_or(0)),
         "recent" => recent(p(0)?),

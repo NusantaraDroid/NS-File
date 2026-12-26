@@ -6,7 +6,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.delay
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.widget.MediaController
@@ -129,11 +128,7 @@ private fun ImageViewer(start: String) {
         value = null
         value = withContext(Dispatchers.IO) {
             runCatching {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(Engine.materialize(path))) { decoder, info, _ ->
-                    val longest = maxOf(info.size.width, info.size.height)
-                    if (longest > 2560) decoder.setTargetSampleSize(longest / 2560 + 1)
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                }
+                decodeImage(Engine.materialize(path), 2560)
             }
         }
     }

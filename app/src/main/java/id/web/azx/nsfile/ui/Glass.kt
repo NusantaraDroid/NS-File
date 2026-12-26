@@ -7,7 +7,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.*
+import androidx.core.view.WindowCompat
 
 val PATHS = mapOf(
     "archive" to "M3,3h18v4H3zM4,8h16v13H4zM9,11v2h6v-2z",
@@ -56,11 +59,15 @@ val PATHS = mapOf(
 )
 private val icons = HashMap<String, ImageVector>()
 
-fun ic(name: String): ImageVector = icons.getOrPut(name) {
+fun ic(name: String, bold: Boolean = false): ImageVector = icons.getOrPut(if (bold) "$name+" else name) {
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
         pathData = addPathNodes(PATHS.getValue(name)),
         pathFillType = if (name in setOf("server", "gear", "drive", "bluetooth") || name == "keyboard" || name == "eye" || name == "info") PathFillType.EvenOdd else PathFillType.NonZero,
         fill = SolidColor(Color.Black),
+        // Versi tebal: garis luar sewarna isi.
+        stroke = if (bold) SolidColor(Color.Black) else null,
+        strokeLineWidth = if (bold) .9f else 0f,
+        strokeLineJoin = StrokeJoin.Round,
     ).build()
 }
 
@@ -70,17 +77,15 @@ fun IconBtn(icon: String, label: String, enabled: Boolean = true, onClick: () ->
 }
 
 @Composable
-fun NsTheme(content: @Composable () -> Unit) {
-    val dark = isDark()
-    val ink = if (dark) Color(0xFFF2F3F7) else Color(0xFF14161D)
-    val accent = if (dark) Color(0xFF7C9BFF) else Accent.Blue
-    val tintSoft = if (dark) Color(0xFF232C4A) else Color(0xFFE7EDFF)
-    val soft = if (dark) Color(0xFF2A2D36) else Color(0xFFE6E8F0)
-    val muted = if (dark) Color(0xFFA9ADBB) else Color(0xFF62677A)
-    val panel = if (dark) Color(0xF71A1C22) else Color(0xFAFFFFFF)
-    val page = if (dark) Color(0xFF0B0C10) else Color(0xFFF6F7FB)
+fun NsTheme(dark: Boolean = isDark(), content: @Composable () -> Unit) {
+    val ink = if (dark) Color(0xFFF2F2F2) else Color(0xFF161616)
+    val tintSoft = if (dark) Color(0xFF2C2C2C) else Color(0xFFE0E0E0)
+    val soft = if (dark) Color(0xFF2A2A2A) else Color(0xFFE6E6E6)
+    val muted = if (dark) Color(0xFFABABAB) else Color(0xFF666666)
+    val panel = if (dark) Color(0xF71C1C1C) else Color(0xFAFFFFFF)
+    val page = if (dark) Color(0xFF0E0E0E) else Color(0xFFF6F6F6)
     val base = (if (dark) darkColorScheme() else lightColorScheme()).copy(
-        primary = accent, onPrimary = if (dark) Color(0xFF0B1230) else Color.White,
+        primary = ink, onPrimary = if (dark) Color(0xFF111111) else Color.White,
         primaryContainer = tintSoft, onPrimaryContainer = ink,
         secondary = muted, onSecondary = page, tertiary = muted,
         background = page, onBackground = ink, surface = page, onSurface = ink,
@@ -90,6 +95,8 @@ fun NsTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         base.copy(surfaceContainer = panel, surfaceContainerHigh = panel, surfaceContainerLow = panel,
             secondaryContainer = tintSoft, onSecondaryContainer = ink),
+        // Teks tombol ditebalkan sebagai penanda bisa ditekan, bukan diwarnai.
+        typography = Typography().let { it.copy(labelLarge = it.labelLarge.copy(fontWeight = FontWeight.Bold)) },
         shapes = Shapes(extraSmall = RoundedCornerShape(18.dp), extraLarge = RoundedCornerShape(32.dp)),
         content = content,
     )
@@ -102,3 +109,22 @@ fun drawerWidth(): Modifier =
 
 @Composable
 fun Separator() = HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+
+private fun barIcons(view: android.view.View, darkIcons: Boolean) {
+    val window = (view.context as? android.app.Activity)?.window ?: return
+    WindowCompat.getInsetsController(window, view).run {
+        isAppearanceLightStatusBars = darkIcons
+        isAppearanceLightNavigationBars = darkIcons
+    }
+}
+
+/** Ikon status bar mengikuti tema aplikasi, bukan tema HP. */
+@Composable
+fun SystemBars(forceDark: Boolean = false) {
+    val view = LocalView.current
+    val appDark = isDark()
+    DisposableEffect(appDark, forceDark) {
+        barIcons(view, !(appDark || forceDark))
+        onDispose { barIcons(view, !appDark) }
+    }
+}

@@ -4,6 +4,7 @@ package id.web.azx.nsfile.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -54,33 +55,37 @@ fun TerminalScreen() {
 
     val session: TermSession? = sessions.find { it.id == TerminalRequest.current } ?: sessions.lastOrNull()
 
+    SystemBars(forceDark = true)
+    NsTheme(dark = true) {
     Box(Modifier.fillMaxSize().background(Color(0xFF000000))) {
         ModalNavigationDrawer(
             drawerState = drawer,
             drawerContent = {
-                ModalDrawerSheet(Modifier.background(Color(0xFF141414))) {
+                // Warna panel diatur langsung; kalau lewat background() tertutup panel putih di mode terang.
+                ModalDrawerSheet(drawerContainerColor = Color(0xFF141414), drawerContentColor = Color.White) {
                     Text("Terminal NS-File", Modifier.padding(16.dp),
                         style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Text("SESI", Modifier.padding(16.dp, 4.dp), fontSize = 11.sp, color = Color(0xFF9AA5B5))
+                    Text("SESI", Modifier.padding(16.dp, 4.dp), fontSize = 11.sp, color = Color(0xFFA0A0A0))
                     sessions.forEach { s ->
                         Row(Modifier.fillMaxWidth()
                             .background(if (s === session) Color.White.copy(.08f) else Color.Transparent)
                             .clickable { TerminalRequest.current = s.id; scope.launch { drawer.close() } }
                             .padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(ic("terminal"), null, Modifier.size(18.dp), tint = Color(0xFF9AA5B5))
+                            Icon(ic("terminal"), null, Modifier.size(18.dp), tint = Color(0xFFA0A0A0))
                             Text(s.title, Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, color = Color.White)
                             IconButton({ Terminals.close(s) }) {
-                                Icon(ic("close"), "Tutup", Modifier.size(16.dp), tint = Color(0xFF9AA5B5))
+                                Icon(ic("close"), "Tutup", Modifier.size(16.dp), tint = Color(0xFFA0A0A0))
                             }
                         }
                     }
                     HorizontalDivider(color = Color.White.copy(.1f))
-                    Text("SESI BARU", Modifier.padding(16.dp, 8.dp), fontSize = 11.sp, color = Color(0xFF9AA5B5))
+                    Text("SESI BARU", Modifier.padding(16.dp, 8.dp), fontSize = 11.sp, color = Color(0xFFA0A0A0))
                     @Composable
                     fun dentry(label: String, icon: String, enabled: Boolean = true, go: () -> Unit) =
                         NavigationDrawerItem(label = { Text(label, color = if (enabled) Color.White else Color(0xFF666666)) },
-                            icon = { Icon(ic(icon), null, Modifier.size(18.dp), tint = Color(0xFF9AA5B5)) },
-                            selected = false, onClick = { if (enabled) { scope.launch { drawer.close() }; go() } })
+                            icon = { Icon(ic(icon), null, Modifier.size(18.dp), tint = Color(0xFFA0A0A0)) },
+                            selected = false, onClick = { if (enabled) { scope.launch { drawer.close() }; go() } },
+                            colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
                     dentry("Shell biasa", "terminal") { start(Access.APP, cwd) }
                     dentry("Shell ADB", "drive", adbOn) { start(Access.ADB, cwd) }
                     dentry("Shell root", "cube", Engine.rootAllowed) { start(Access.ROOT, cwd) }
@@ -103,7 +108,7 @@ fun TerminalScreen() {
                         }
                     }
                     TextButton({ page = 1 }) { Text("Modul") }
-                    TextButton({ page = 2 }) { Text("⚙") }
+                    IconBtn("gear", "Pengaturan terminal") { page = 2 }
                     Box {
                         IconBtn("add", "Sesi baru") { menu = true }
                         DropdownMenu(menu, { menu = false }) {
@@ -144,7 +149,8 @@ fun TerminalScreen() {
                     @Composable
                     fun key(label: String, go: () -> Unit, on: Boolean) {
                         TextButton(go, contentPadding = PaddingValues(8.dp)) {
-                            if (label in PATHS) Icon(ic(label), label) else Text(label, color = if (on) Color(0xFF8FBF9F) else Color.White)
+                            if (label in PATHS) Icon(ic(label), label) else Text(label, if (on) Modifier.background(Color.White.copy(.22f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp) else Modifier, color = Color.White)
                         }
                     }
                     key("ESC", { view?.key("ESC") }, false)
@@ -163,5 +169,6 @@ fun TerminalScreen() {
                 }
             }
         }
+    }
     }
 }

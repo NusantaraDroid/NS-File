@@ -11,7 +11,6 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
-import android.os.storage.StorageManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import id.web.azx.nsfile.adb.Adb
 import id.web.azx.nsfile.adb.PairingNotice
@@ -31,10 +31,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import kotlinx.coroutines.*
 
-private fun volumes(context: Context): List<Pair<String, String>> =
-    context.getSystemService(StorageManager::class.java)!!.storageVolumes.mapNotNull { v ->
-        v.directory?.let { v.getDescription(context) to it.absolutePath }
-    }
+private fun volumes(context: Context): List<Pair<String, String>> = storageVolumes(context).map { it.name to it.path }
 
 private data class Trashed(val root: String, val id: String, val origin: String, val time: Long, val size: Long)
 
@@ -91,6 +88,32 @@ fun TrashScreen() {
 
 private object AnalyzerState {
     var rows by mutableStateOf<List<List<String>>>(emptyList())
+    /** 0 = memindai, 1 = mencari duplikat, 2 = selesai. */
+    var stage by mutableIntStateOf(2)
+}
+
+private val CATEGORY_NAMES = listOf("Gambar", "Video", "Audio", "Dokumen", "APK", "Arsip", "Lainnya")
+
+private fun parseRows(s: String) = s.split('\u001e').map { it.split('\u001f') }
+
+private fun analyze(root: String) {
+    var out = ""
+    Ops.background("Analisis", { report ->
+        AnalyzerState.rows = emptyList()
+        AnalyzerState.stage = 0
+        out = Engine.call("analyze", listOf(root)) { progress ->
+            report(progress)
+            val partial = parseRows(Native.call("analyze_partial", emptyArray()).removePrefix("+"))
+            val head = partial.first()
+            if (head[0] == "S") {
+                AnalyzerState.rows = partial.drop(1)
+                AnalyzerState.stage = head[1].toInt()
+            }
+        }
+    }) {
+        AnalyzerState.rows = parseRows(out)
+        AnalyzerState.stage = 2
+    }
 }
 
 @Composable
@@ -101,7 +124,14 @@ fun AnalyzerScreen() {
     val cats = rows.filter { it[0] == "C" && it.size == 4 }.sortedByDescending { it[2].toLong() }
     val large = rows.filter { it[0] == "L" && it.size == 3 }
     val dupes = rows.filter { it[0] == "D" && it.size == 4 }.groupBy { it[1] }.values.toList()
-    val total = cats.sumOf { it[2].toLong() }.coerceAtLeast(1)
+    val total = cats.sumOf { it[2].toLong() }
+    val job by Ops.job.collectAsState()
+    val running = job?.quiet == true
+    val stage = AnalyzerState.stage
+    val counting = running && stage == 0
+    // Selagi memindai, semua kategori ditampilkan; yang belum ketemu masih berputar.
+    val legend = cats.map { it[1] to it } +
+        if (counting) CATEGORY_NAMES.filter { name -> cats.none { it[1] == name } }.map { it to null } else emptyList()
 
     fun open(path: String) {
         BrowserState.enter(File(path).parent ?: "/")
@@ -112,32 +142,36 @@ fun AnalyzerScreen() {
     fun fileRow(path: String, size: Long) {
         Tile({ open(path) }) {
             Label(File(path).name, "${fmtSize(context, size)} · ${File(path).parentFile?.name}")
-            TextButton({ doomed = path }) { Text("Hapus") }
+            TextButton({ doomed = path }, enabled = !running) { Text("Hapus") }
         }
     }
 
     Page("Analisis penyimpanan") {
-        Row(Modifier.padding(horizontal = 12.dp)) {
-            volumes(context).forEach { (label, root) ->
-                Button({
-                    Ops.command("Menganalisis", "analyze", listOf(root)) { out ->
-                        AnalyzerState.rows = out.split('\u001e').map { it.split('\u001f') }
-                    }
-                }, Modifier.padding(end = 8.dp)) { Text("Pindai $label") }
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (running) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text(job?.name.orEmpty(), Modifier.weight(1f).padding(horizontal = 12.dp), fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton({ Ops.cancel() }) { Text("Batal") }
+            } else volumes(context).forEach { (label, root) ->
+                Button({ analyze(root) }, Modifier.padding(end = 8.dp)) { Text("Pindai $label") }
             }
         }
         LazyColumn(Modifier.weight(1f)) {
             item {
-                if (cats.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(12.dp)
+                if (running || cats.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(12.dp)
                     .elevatedCard(RoundedCornerShape(22.dp)).padding(16.dp)) {
-                    DonutChart(cats.map { it[2].toLong() }, fmtSize(context, total), "terpindai",
+                    DonutChart(cats.map { it[2].toLong() }, cats.map { categoryColor(it[1]) }, fmtSize(context, total),
+                        if (counting) "memindai…" else if (!running && stage < 2) "belum lengkap" else "terpindai",
                         Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp))
-                    cats.forEachIndexed { i, c ->
+                    legend.forEach { (name, c) ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(Accent.all[i % Accent.all.size]))
-                            Text(c[1], Modifier.weight(1f).padding(start = 10.dp))
-                            Text("${fmtSize(context, c[2].toLong())} (${c[3]} file)", fontSize = 12.sp,
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(categoryColor(name)))
+                            Text(name, Modifier.weight(1f).padding(start = 10.dp))
+                            if (c != null) Text("${fmtSize(context, c[2].toLong())} (${c[3]} file)", fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (counting) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(12.dp),
+                                strokeWidth = 1.5.dp)
                         }
                     }
                 }
@@ -147,6 +181,10 @@ fun AnalyzerScreen() {
             item {
                 if (dupes.isNotEmpty()) Text("File duplikat (isi identik)", Modifier.padding(16.dp),
                     style = MaterialTheme.typography.titleMedium)
+                if (running && stage == 1) Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text("Mencari file duplikat…", Modifier.padding(start = 12.dp))
+                }
             }
             dupes.forEach { group ->
                 item {
@@ -356,10 +394,26 @@ fun AdbScreen() {
             item {
                 Text(if (connected) "ADB tersambung" else "ADB belum tersambung",
                     style = MaterialTheme.typography.titleMedium)
-                Text("Dengan ADB, aplikasi punya hak user \"shell\": Android/data dan Android/obb bisa dibuka, " +
-                    "dan terminal bisa menjalankan pm, am, settings. Data privat aplikasi (/data/data) tetap butuh root.")
+                Text("Dengan ADB, aplikasi punya hak user \"shell\": " +
+                    (if (Adb.wireless) "Android/data dan Android/obb bisa dibuka, " else "") +
+                    "terminal bisa menjalankan pm, am, settings. Data privat aplikasi (/data/data) tetap butuh root." +
+                    if (Adb.wireless) "" else " Di Android 10 ke bawah, Android/data sudah terbuka tanpa ADB.")
             }
-            if (!connected) item {
+            if (!connected && !Adb.wireless) item {
+                Text("Android 10 ke bawah belum punya Debugging nirkabel. Ulangi setiap HP dinyalakan ulang:\n" +
+                    "1. Aktifkan Opsi developer lalu USB debugging.\n" +
+                    "2. Colok HP ke PC, jalankan: adb tcpip 5555\n" +
+                    "3. Cabut kabel, tekan Sambungkan, lalu pilih Izinkan di dialog HP.\n" +
+                    "Port 5555 terbuka ke jaringan Wi-Fi, jadi pakai hanya di jaringan tepercaya.")
+                Row {
+                    TextButton({ copyText(context, "adb tcpip 5555") }) { Text("Salin perintah") }
+                    TextButton({
+                        runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+                            .onFailure { Ops.say("Opsi developer belum aktif") }
+                    }) { Text("Opsi developer") }
+                }
+            }
+            if (!connected && Adb.wireless) item {
                 Text("1. Sambungkan Wi-Fi.\n2. Aktifkan Opsi developer (ketuk Nomor build 7×).\n" +
                     "3. Nyalakan Debugging nirkabel.\n4. Tekan Mulai pairing di bawah.\n" +
                     "5. Di Debugging nirkabel pilih \"Sambungkan perangkat dengan kode penyambungan\".\n" +
@@ -375,7 +429,7 @@ fun AdbScreen() {
                     }) { Text("Opsi developer") }
                 }
             }
-            if (!connected) item {
+            if (!connected && Adb.wireless) item {
                 Text("Manual (layar terbagi)", style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text("Kode pairing") },
                     singleLine = true)

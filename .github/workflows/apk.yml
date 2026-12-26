@@ -22,6 +22,9 @@ jobs:
       - name: Ambil proot
         continue-on-error: true
         run: sh tools/proot.sh
+      - name: Cek API Android 8+
+        continue-on-error: true
+        run: gradle lintDebug
       - name: Pulihkan keystore
         env:
           KS_B64: ${{ secrets.NSFILE_KEYSTORE_B64 }}

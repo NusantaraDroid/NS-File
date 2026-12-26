@@ -4,7 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.foundation.*
@@ -19,10 +21,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import id.web.azx.nsfile.R
 import id.web.azx.nsfile.core.*
+import java.io.File
 import kotlinx.coroutines.*
 
 private const val QRIS = "qris.jpg"
@@ -56,6 +61,13 @@ private fun nextThumbnail(context: Context): String? {
 
 /** Simpan QRIS ke galeri (Pictures/NS-File). */
 private fun saveQris(context: Context) {
+    if (Build.VERSION.SDK_INT < 29) {
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "NS-File")
+        val out = File(dir.apply { mkdirs() }, "QRIS-Dukung-NS-File.jpg")
+        context.assets.open(QRIS).use { input -> out.outputStream().use { input.copyTo(it) } }
+        MediaScannerConnection.scanFile(context, arrayOf(out.path), arrayOf("image/jpeg"), null)
+        return
+    }
     val resolver = context.contentResolver
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, "QRIS-Dukung-NS-File.jpg")
@@ -109,12 +121,13 @@ fun AboutScreen() {
             }
             Text("NS-File", style = MaterialTheme.typography.headlineMedium)
             version?.let { Text("Versi $it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            DocsSection()
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cardColor(isDark()))
                 .padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Pengembang", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Irul Azam", style = MaterialTheme.typography.titleMedium)
                 Text("Follow TikTok @azxgov", Modifier.clickable { openLink(context, TIKTOK) }.padding(vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.primary)
+                    fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline)
                 Spacer(Modifier.height(8.dp))
                 Image(painterResource(R.drawable.logo_nsd), "Logo NusantaraDroid",
                     Modifier.height(64.dp), contentScale = ContentScale.Fit)

@@ -30,7 +30,8 @@ import java.util.concurrent.atomic.AtomicInteger
 private class Manager(private val key: PrivateKey, private val cert: Certificate) : AbsAdbConnectionManager() {
     init {
         setApi(Build.VERSION.SDK_INT)
-        setTimeout(8, TimeUnit.SECONDS)
+        // Tanpa pairing, pengguna perlu waktu untuk menekan "Izinkan" di dialog.
+        setTimeout(if (Adb.wireless) 8 else 30, TimeUnit.SECONDS)
     }
     override fun getPrivateKey(): PrivateKey = key
     override fun getCertificate(): Certificate = cert
@@ -40,6 +41,9 @@ private class Manager(private val key: PrivateKey, private val cert: Certificate
 /** Klien ADB di dalam aplikasi (cara kerja Shizuku): pairing lewat debugging nirkabel ke HP ini sendiri. */
 object Adb {
     val connected = MutableStateFlow(false)
+    /** Debugging nirkabel baru ada di Android 11. Di bawahnya pakai `adb tcpip` pada port tetap. */
+    val wireless = Build.VERSION.SDK_INT >= 30
+    private const val TCP_PORT = 5555
     private var manager: Manager? = null
 
     @Synchronized
@@ -103,13 +107,17 @@ object Adb {
         val m = manager(context)
         try {
             runCatching { m.disconnect() }
-            val p = port ?: discover(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT, 4000)
+            val p = port ?: if (!wireless) TCP_PORT else discover(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT, 4000)
                 ?: throw NsException("Debugging nirkabel tidak ditemukan. Nyalakan dulu (butuh Wi-Fi).")
-            if (!m.connect("127.0.0.1", p) && !m.isConnected) throw NsException("Gagal tersambung")
+            if (!m.connect("127.0.0.1", p) && !m.isConnected) {
+                throw NsException(if (wireless) "Gagal tersambung"
+                    else "Belum diizinkan. Pilih Izinkan di dialog debugging USB, lalu sambungkan lagi.")
+            }
         } catch (e: AdbPairingRequiredException) {
             throw NsException("Belum di-pairing")
         } catch (e: IOException) {
-            throw NsException("Gagal tersambung: ${e.message}")
+            throw NsException(if (wireless) "Gagal tersambung: ${e.message}"
+                else "Gagal tersambung. Jalankan dulu \"adb tcpip 5555\" dari PC.")
         }
         connected.value = true
         Prefs(context).adbAuto = true

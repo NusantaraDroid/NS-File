@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +90,7 @@ fun HomeScreen() {
                         val free = space?.second ?: 0L
                         fun size(b: Long) = if (space == null) "…" else Formatter.formatFileSize(context, b)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            FolderGlyph(Color(0xFF6F86F8), 76.dp)
+                            FolderGlyph(FolderColor, 76.dp)
                             Column(Modifier.padding(start = 18.dp)) {
                                 Text("Penyimpanan", color = muted, fontSize = 15.sp)
                                 Text(size(total - free), fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold)
@@ -101,12 +103,12 @@ fun HomeScreen() {
 
                     Heading("Akses cepat")
                     Tiles(listOf(
-                        Quick("terminal", "ADB & root", Accent.Blue) { Nav.go(Screen.Adb) },
-                        Quick("pie", "Analisis", Accent.Violet) { Nav.go(Screen.Analyzer) },
-                        Quick("cube", "Aplikasi", Accent.Green) { Nav.go(Screen.Apps) },
-                        Quick("server", "FTP", Accent.Orange) { Nav.go(Screen.Ftp) },
-                        Quick("delete", "Sampah", Accent.Blue) { Nav.go(Screen.Trash) },
-                        Quick("gear", "Pengaturan", Accent.Slate) { Nav.go(Screen.Options) },
+                        Quick("adb", "ADB & root", Accent.Blue) { Nav.go(Screen.Adb) },
+                        Quick("analyze", "Analisis", Accent.Violet) { Nav.go(Screen.Analyzer) },
+                        Quick("apps", "Aplikasi", Accent.Green) { Nav.go(Screen.Apps) },
+                        Quick("ftp", "FTP", Accent.Orange) { Nav.go(Screen.Ftp) },
+                        Quick("trash", "Sampah", Accent.Blue) { Nav.go(Screen.Trash) },
+                        Quick("settings", "Pengaturan", Accent.Slate) { Nav.go(Screen.Options) },
                     ))
 
                     Heading("Kategori")
@@ -123,15 +125,10 @@ fun HomeScreen() {
                         Icon(ic(if (sourcesOpen) "up" else "down"), if (sourcesOpen) "Tutup" else "Buka")
                     }
                     if (sourcesOpen) {
-                        val volumes = remember(changes) {
-                            context.getSystemService(StorageManager::class.java)!!.storageVolumes
-                                .filter { !it.isPrimary }.mapNotNull { v ->
-                                    v.directory?.let { v.getDescription(context) to it.absolutePath }
-                                }
-                        }
+                        val volumes = remember(changes) { storageVolumes(context).filter { !it.primary } }
                         Column(Modifier.fillMaxWidth().card()) {
                             Source("drive", "Penyimpanan internal") { browse() }
-                            volumes.forEach { (name, dir) -> Source("drive", name) { browse(dir) } }
+                            volumes.forEach { v -> Source("drive", v.name) { browse(v.path) } }
                             Source("download", "Unduhan") { browse("$home/Download") }
                             listOf("$home/Download/Bluetooth", "$home/Bluetooth").firstOrNull { File(it).isDirectory }
                                 ?.let { dir -> Source("bluetooth", "Bluetooth") { browse(dir) } }
@@ -160,17 +157,17 @@ private fun Heading(text: String) =
 
 @Composable
 private fun CategoryChip(c: Category, go: () -> Unit) {
-    val (icon, color) = when (c.title) {
-        "Gambar" -> "image" to Accent.Blue
-        "Video" -> "video" to Accent.Red
-        "Audio" -> "music" to Accent.Orange
-        "APK" -> "cube" to Accent.Green
-        "Arsip" -> "archive" to Accent.Amber
-        else -> "file" to Accent.Blue
+    val icon = when (c.title) {
+        "Gambar" -> "image"
+        "Video" -> "video"
+        "Audio" -> "music"
+        "APK" -> "cube"
+        "Arsip" -> "archive"
+        else -> "file"
     }
     Row(Modifier.elevatedCard(RoundedCornerShape(16.dp)).clickable(onClick = go).padding(14.dp, 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(ic(icon), null, Modifier.size(22.dp), tint = color)
+        Icon(ic(icon), null, Modifier.size(22.dp))
         Text(c.title, Modifier.padding(start = 8.dp), fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
@@ -184,7 +181,7 @@ private fun Tiles(items: List<Quick>) {
             row.forEach { q ->
                 Column(Modifier.weight(1f).fillMaxHeight().card().clickable(onClick = q.go).padding(6.dp, 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(ic(q.icon), null, Modifier.size(34.dp), tint = q.color)
+                    Icon(duo(q.icon), null, Modifier.size(36.dp), tint = q.color)
                     Text(q.title, Modifier.padding(top = 10.dp), fontSize = 13.sp, lineHeight = 16.sp,
                         fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 1)
                 }
@@ -198,16 +195,11 @@ private fun Tiles(items: List<Quick>) {
 private fun Source(icon: String, label: String, go: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = go).padding(16.dp, 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Accent.Blue.copy(.13f)), Alignment.Center) {
-            Icon(ic(icon), null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
-        }
+        Icon(ic(icon), null, Modifier.size(22.dp))
         Text(label, Modifier.weight(1f).padding(start = 14.dp), maxLines = 1, fontSize = 14.sp)
         Icon(ic("chevron"), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-
-private val SEGMENT_COLORS = listOf(Accent.Green, Accent.Red, Accent.Orange, Accent.Blue,
-    Accent.Teal, Accent.Amber, Accent.Violet, Accent.Slate)
 
 /** Hasil pindai terakhir, supaya warna langsung tampil saat kembali ke beranda. */
 private var usageCache by mutableStateOf<LongArray?>(null)
@@ -247,18 +239,28 @@ private fun StorageBar(total: Long, used: Long, changes: Any?) {
     val names = CATEGORIES.filter { it.exts != null }.map { it.title } + "Lainnya" + "Sistem & aplikasi"
     // Sisa dari yang terpakai (tidak bisa dipindai) dianggap sistem dan aplikasi.
     val parts = if (scan == null) emptyList() else scan.toList() + (used - scan.sum()).coerceAtLeast(0)
-    val fill = if (total > 0) (used.toFloat() / total).coerceIn(0f, 1f) else 0f
-    Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp).height(12.dp).clip(RoundedCornerShape(6.dp))
-        .background(Accent.Slate.copy(.20f))) {
-        Box(Modifier.fillMaxWidth(fill).fillMaxHeight()
-            .background(Brush.horizontalGradient(listOf(Accent.Blue, Color(0xFF4B7BFF)))))
+    // Urut dari yang terbesar, dipakai oleh bar dan keterangan.
+    val order = parts.indices.filter { parts[it] > 0 }.sortedByDescending { parts[it] }
+    Canvas(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp).height(12.dp)
+        .clip(RoundedCornerShape(6.dp)).background(Accent.Slate.copy(.20f))) {
+        if (total <= 0) return@Canvas
+        // Sebelum hasil pindai ada, tampilkan yang terpakai dengan warna netral.
+        if (scan == null) return@Canvas drawRect(Accent.Slate, size = Size(size.width * used / total, size.height))
+        val scale = size.width / maxOf(total, parts.sum())
+        var x = 0f
+        order.forEach { i ->
+            // Bagian kecil tetap terlihat minimal 3dp.
+            val w = maxOf(parts[i] * scale, 3.dp.toPx())
+            drawRect(categoryColor(names[i]), Offset(x, 0f), Size(w - 1.dp.toPx(), size.height))
+            x += w
+        }
     }
     if (scan == null) Text("Menghitung isi…", fontSize = 12.sp)
-    else parts.indices.filter { parts[it] > 0 }.chunked(2).forEach { pair ->
+    else order.chunked(2).forEach { pair ->
         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
             pair.forEach { i ->
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(SEGMENT_COLORS[i]))
+                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(categoryColor(names[i])))
                     Text(" ${names[i]} ${Formatter.formatShortFileSize(context, parts[i])}", fontSize = 12.sp, maxLines = 1)
                 }
             }

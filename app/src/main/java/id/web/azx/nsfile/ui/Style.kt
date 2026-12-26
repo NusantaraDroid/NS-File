@@ -15,7 +15,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
@@ -30,14 +29,11 @@ object Accent {
     val Red = Color(0xFFEF4B4B)
     val Amber = Color(0xFFF5B521)
     val Teal = Color(0xFF17AFC2)
-    val Slate = Color(0xFF8289A0)
-    val all = listOf(Blue, Violet, Green, Orange, Red, Amber, Teal, Slate)
+    val Slate = Color(0xFF8A8A8A)
 }
 
-private val FOLDERS = listOf(Accent.Blue, Accent.Violet, Accent.Green, Accent.Amber, Accent.Orange)
-
-/** Warna folder tetap untuk nama yang sama. */
-fun folderColor(name: String): Color = FOLDERS[Math.floorMod(name.lowercase().hashCode(), FOLDERS.size)]
+/** Satu warna untuk semua folder. */
+val FolderColor = Accent.Amber
 
 /** Folder dua lapis: punggung berwarna pekat, sampul depan lebih terang. */
 @Composable
@@ -54,19 +50,31 @@ fun FolderGlyph(color: Color, size: Dp) {
 
 /** Permukaan kartu: putih dengan bayangan tipis, atau abu gelap pada tema gelap. */
 @Composable
-fun surfaceColor(): Color = if (isDark()) Color(0xFF17191F) else Color.White
+fun surfaceColor(): Color = if (isDark()) Color(0xFF1A1A1A) else Color.White
 
 @Composable
 fun Modifier.elevatedCard(shape: Shape): Modifier {
     val dark = isDark()
-    return shadow(if (dark) 0.dp else 6.dp, shape, ambientColor = Color(0x22303A5C), spotColor = Color(0x33303A5C))
+    return shadow(if (dark) 0.dp else 6.dp, shape, ambientColor = Color(0x22000000), spotColor = Color(0x33000000))
         .clip(shape).background(surfaceColor())
-        .border(1.dp, if (dark) Color.White.copy(.08f) else Color(0x0F1B2440), shape)
+        .border(1.dp, if (dark) Color.White.copy(.08f) else Color(0x0F000000), shape)
 }
 
-/** Grafik donat dengan ujung bulat; bagian kosong dilewati. */
+/** Warna tiap kategori, sama di beranda dan analisis. */
+fun categoryColor(name: String): Color = when (name) {
+    "Gambar" -> Accent.Green
+    "Video" -> Accent.Red
+    "Audio" -> Accent.Orange
+    "Dokumen" -> Accent.Blue
+    "APK" -> Accent.Teal
+    "Arsip" -> Accent.Amber
+    "Lainnya" -> Accent.Violet
+    else -> Accent.Slate
+}
+
+/** Grafik donat; setiap bagian yang ada isinya selalu terlihat. */
 @Composable
-fun DonutChart(values: List<Long>, title: String, subtitle: String, modifier: Modifier = Modifier) {
+fun DonutChart(values: List<Long>, colors: List<Color>, title: String, subtitle: String, modifier: Modifier = Modifier) {
     val track = Accent.Slate.copy(.16f)
     Box(modifier.size(200.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -74,15 +82,18 @@ fun DonutChart(values: List<Long>, title: String, subtitle: String, modifier: Mo
             val arc = Size(size.width - stroke, size.height - stroke)
             val at = Offset(stroke / 2, stroke / 2)
             drawArc(track, 0f, 360f, false, at, arc, style = Stroke(stroke))
+            // Irisan kecil diberi lebar minimum, sisanya dibagi ke irisan besar sesuai ukurannya.
             val total = values.sum().toFloat()
             if (total <= 0f) return@Canvas
-            val cap = Math.toDegrees((stroke / arc.width).toDouble()).toFloat()
+            val min = 6f
+            val small = values.map { it > 0 && it / total * 360f < min }
+            val rest = values.filterIndexed { i, _ -> !small[i] }.sum().toFloat()
+            val room = 360f - small.count { it } * min
             var start = -90f
             values.forEachIndexed { i, v ->
-                val sweep = v / total * 360f
-                // Irisan yang terlalu kecil cukup terwakili di keterangan.
-                if (sweep > cap * 2) drawArc(Accent.all[i % Accent.all.size], start + cap, sweep - cap * 2, false,
-                    at, arc, style = Stroke(stroke, cap = StrokeCap.Round))
+                if (v <= 0) return@forEachIndexed
+                val sweep = if (small[i]) min else v / rest * room
+                drawArc(colors[i], start, (sweep - 2f).coerceAtLeast(1f), false, at, arc, style = Stroke(stroke))
                 start += sweep
             }
         }

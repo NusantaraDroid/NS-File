@@ -4,6 +4,7 @@ import android.graphics.*
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.media.MediaScannerConnection
+import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.text.StaticLayout
@@ -49,10 +50,10 @@ private fun target(source: File, ext: String): File {
 
 private fun write(out: File, block: (java.io.OutputStream) -> Unit) {
     try { out.outputStream().use(block) } catch (e: Throwable) { out.delete(); throw e }
+    MediaScannerConnection.scanFile(Engine.app, arrayOf(out.path), null, null)
 }
 
-private fun picture(f: File): Bitmap =
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
+private fun picture(f: File): Bitmap = decodeImage(f)
 
 private fun toImage(f: File, ext: String, format: Bitmap.CompressFormat) {
     var b = picture(f)
@@ -116,11 +117,14 @@ private fun pdfToPng(f: File) {
     }
 }
 
+@Suppress("DEPRECATION") // WEBP_LOSSY baru ada di Android 11
+private fun webp() = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
+
 private fun options(group: String): List<Conversion> {
     fun module(tool: String, vararg ext: String) = ext.map { Conversion("${it.uppercase()} (modul $tool)", it, tool) }
     return when (group) {
         "image" -> listOf("jpg" to Bitmap.CompressFormat.JPEG, "png" to Bitmap.CompressFormat.PNG,
-            "webp" to Bitmap.CompressFormat.WEBP_LOSSY).map { (ext, format) ->
+            "webp" to webp()).map { (ext, format) ->
                 Conversion(ext.uppercase(), ext) { toImage(it, ext, format) }
             } + Conversion("PDF", "pdf") { imageToPdf(it) } + module("convert", "tiff", "gif")
         "text" -> listOf(Conversion("PDF", "pdf") { textToPdf(it) })

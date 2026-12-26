@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+  <!-- Android 8-10 memakai izin penyimpanan biasa -->
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
   <!-- ADB nirkabel ke HP sendiri (localhost) dan server FTP -->
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -17,7 +20,7 @@
   <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
 
   <application android:label="NS-File" android:icon="@mipmap/ic_launcher" android:theme="@android:style/Theme.Material.NoActionBar"
-    android:allowBackup="false">
+    android:allowBackup="false" android:requestLegacyExternalStorage="true">
     <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:launchMode="singleTask"
       android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density">
       <intent-filter>
@@ -40,6 +43,15 @@
         <data android:mimeType="*/*"/>
       </intent-filter>
     </activity>
+    <!-- Muncul saat web atau aplikasi lain meminta file (unggah, lampiran) -->
+    <activity android:name=".PickerActivity" android:exported="true" android:excludeFromRecents="true">
+      <intent-filter>
+        <action android:name="android.intent.action.GET_CONTENT"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.OPENABLE"/>
+        <data android:mimeType="*/*"/>
+      </intent-filter>
+    </activity>
     <receiver android:name=".adb.PairingReceiver" android:exported="false"/>
     <service android:name=".core.KeepAlive" android:exported="false" android:foregroundServiceType="dataSync|specialUse">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Sesi terminal yang diminta pengguna tetap berjalan"/>
@@ -47,6 +59,13 @@
     <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files"
       android:exported="false" android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/paths"/>
+    </provider>
+    <provider android:name=".core.NsDocuments" android:authorities="${applicationId}.documents"
+      android:exported="true" android:grantUriPermissions="true"
+      android:permission="android.permission.MANAGE_DOCUMENTS">
+      <intent-filter>
+        <action android:name="android.content.action.DOCUMENTS_PROVIDER"/>
+      </intent-filter>
     </provider>
   </application>
 </manifest>
