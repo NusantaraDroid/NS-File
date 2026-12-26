@@ -7,9 +7,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
@@ -27,6 +32,8 @@ fun DesktopScreen(onClose: () -> Unit) {
     var ctrl by remember { mutableStateOf(false) }
     var alt by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var log by remember { mutableStateOf<String?>(null) }
+    val clipboard = LocalClipboardManager.current
     LaunchedEffect(Unit) { Desktop.start() }
     // Desktop jauh lebih nyaman melebar; orientasi dikembalikan saat keluar.
     val activity = LocalContext.current as? Activity
@@ -62,9 +69,10 @@ fun DesktopScreen(onClose: () -> Unit) {
                         }
                     }
                 }
+                TextButton({ log = Desktop.logText() }) { Text("Log") }
                 TextButton({ Desktop.stop(); onClose() }) { Text("Matikan") }
             }
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(), contentAlignment = Alignment.Center) {
                 val ready = display
                 if (ready != null) key(ready) {
                     AndroidView(factory = { c ->
@@ -81,6 +89,12 @@ fun DesktopScreen(onClose: () -> Unit) {
                     }
                 } else CircularProgressIndicator()
             }
+        }
+        log?.let { text ->
+            AlertDialog(onDismissRequest = { log = null }, title = { Text("Log desktop") },
+                text = { Text(text, Modifier.verticalScroll(rememberScrollState()), fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                confirmButton = { TextButton({ clipboard.setText(AnnotatedString(text)); log = null }) { Text("Salin") } },
+                dismissButton = { TextButton({ log = null }) { Text("Tutup") } })
         }
     }
 }

@@ -17,6 +17,7 @@ import kotlin.concurrent.thread
 object Desktop {
     const val PACKAGES = "xvfb dbus xfwm4 xfce4-panel xfdesktop xfce4-settings xfce4-terminal thunar mousepad " +
         "adwaita-icon-theme font-dejavu shared-mime-info librsvg rofi"
+    const val ALPINE = "3.23"
     val WIDTHS = listOf(800, 960, 1280)
 
     class Display(val x: X11, val screen: Framebuffer, val socket: LocalSocket)
@@ -72,6 +73,11 @@ object Desktop {
         try {
             check(File(root, "usr/bin/Xvfb").exists()) {
                 "Paket X11 belum ada. Hapus modul Desktop (Lainnya → Hapus), lalu Install desktop lagi."
+            }
+            val release = runCatching { File(root, "etc/alpine-release").readText().trim() }.getOrDefault("")
+            check(release.startsWith("$ALPINE.")) {
+                "Desktop terpasang di Alpine $release, yang membuat layar hitam. Hapus modul Desktop " +
+                    "(Lainnya → Hapus), lalu Install desktop lagi."
             }
             clean()
             theme()
@@ -156,6 +162,8 @@ object Desktop {
         }
         KeepAlive.update()
     }
+
+    fun logText(): String = runCatching { log.readText().takeLast(6000) }.getOrDefault("").ifBlank { "Log masih kosong" }
 
     /** Semua perintah X dikirim dari satu thread. */
     fun input(action: X11.() -> Unit) {

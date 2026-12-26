@@ -293,7 +293,10 @@ object Modules {
         val distro = if (m.id == desktop.id) "alpine" else m.id
         val rows = index().map { it.split(";") }
             .filter { it.size >= 6 && it[0] == distro && it[2] == arch && it[3] == "default" }
-        val row = when (distro) {
+        // Desktop dikunci ke Alpine 3.23: mulai 3.24 ikon dimuat lewat glycin/bwrap, yang tidak bisa
+        // jalan di proot sehingga panel dan wallpaper XFCE crash (layar hitam).
+        val row = if (m.id == desktop.id) rows.find { it[1] == Desktop.ALPINE } ?: error("Alpine ${Desktop.ALPINE} tidak tersedia untuk $arch")
+        else when (distro) {
             "ubuntu" -> rows.find { it[1] == "noble" }
             "debian" -> rows.find { it[1] == "trixie" }
             "fedora", "alpine" -> rows.filter { it[1].replace(".", "").toIntOrNull() != null }

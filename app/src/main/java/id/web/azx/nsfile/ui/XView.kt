@@ -39,6 +39,8 @@ class XView(context: Context, private val desk: Desktop.Display) : View(context)
     init {
         isFocusable = true
         isFocusableInTouchMode = true
+        // Bukan drawColor: di dalam AndroidView itu bisa menimpa bilah tombol di luar batas View.
+        setBackgroundColor(Color.BLACK)
     }
 
     override fun onAttachedToWindow() {
@@ -70,7 +72,6 @@ class XView(context: Context, private val desk: Desktop.Display) : View(context)
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(Color.BLACK)
         val scale = minOf(width.toFloat() / screen.width, height.toFloat() / screen.height)
         val w = screen.width * scale
         val h = screen.height * scale
