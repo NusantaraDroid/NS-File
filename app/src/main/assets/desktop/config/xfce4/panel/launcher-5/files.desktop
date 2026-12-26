@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Icon=/root/.config/nsfile-icons/files.svg
+Exec=thunar

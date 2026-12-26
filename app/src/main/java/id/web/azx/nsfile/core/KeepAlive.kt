@@ -8,6 +8,7 @@ import android.net.wifi.WifiManager
 import android.os.PowerManager
 import android.os.IBinder
 import id.web.azx.nsfile.term.Terminals
+import id.web.azx.nsfile.term.Desktop
 import kotlinx.coroutines.*
 import android.os.Build
 import androidx.core.app.ServiceCompat
@@ -59,7 +60,7 @@ class KeepAlive : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == CANCEL) Ops.cancel()
-        val anti = TermOptions.antiKill && Terminals.sessions.value.isNotEmpty()
+        val anti = TermOptions.antiKill && (Terminals.sessions.value.isNotEmpty() || Desktop.running)
         // specialUse tidak kena batas 6 jam milik dataSync (Android 15).
         val type = if (anti && Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
@@ -88,7 +89,7 @@ class KeepAlive : Service() {
         @Volatile var moduleBusy = false
         private var running = false
 
-        private fun needed() = moduleBusy || Ops.job.value != null || ftpRunning || Terminals.sessions.value.isNotEmpty()
+        private fun needed() = moduleBusy || Ops.job.value != null || ftpRunning || Terminals.sessions.value.isNotEmpty() || Desktop.running
 
         fun update() {
             val intent = Intent(Engine.app, KeepAlive::class.java)

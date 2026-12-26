@@ -42,7 +42,8 @@ fun TerminalScreen() {
     var page by remember { mutableIntStateOf(0) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    if (page == 1) return ModulePage { page = 0 }
+    if (page == 1) return ModulePage({ page = 0 }) { page = 3 }
+    if (page == 3) return DesktopScreen { page = 1 }
     if (page == 2) return TerminalSettings { page = 0 }
 
     // Sekali per kunjungan: buka sesi bila belum ada, atau bila diminta "terminal di sini".

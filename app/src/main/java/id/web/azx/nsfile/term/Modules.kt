@@ -15,7 +15,10 @@ import java.util.zip.ZipInputStream
 data class Module(val id: String, val label: String, val pm: String)
 
 object Modules {
+    /** Alpine + XFCE di Xvfb, lihat [Desktop]. */
+    val desktop = Module("desktop", "Desktop", "apk")
     val all = listOf(
+        desktop,
         Module("termux", "Termux", "pkg"), Module("ubuntu", "Ubuntu", "apt"), Module("debian", "Debian", "apt"),
         Module("kali", "Kali Linux", "apt"), Module("fedora", "Fedora", "dnf"),
         Module("alpine", "Alpine", "apk"), Module("archlinux", "Arch Linux", "pacman"),
@@ -35,7 +38,7 @@ object Modules {
         "SSH" to "openssh|openssh-client openssh-server|openssh|openssh|openssh",
     )
     /** Perkiraan kasar ukuran setelah terpasang. */
-    val moduleSize = mapOf("termux" to "±100 MB", "ubuntu" to "±500 MB", "debian" to "±400 MB", "kali" to "±500 MB",
+    val moduleSize = mapOf("desktop" to "±400 MB", "termux" to "±100 MB", "ubuntu" to "±500 MB", "debian" to "±400 MB", "kali" to "±500 MB",
         "fedora" to "±500 MB", "alpine" to "±10 MB", "archlinux" to "±800 MB")
     val packageSize = mapOf("Python" to "±50–400 MB", "Node.js" to "±80–500 MB", "C / C++" to "±200–600 MB",
         "Java" to "±200–500 MB", "Go" to "±200–600 MB", "Rust" to "±400 MB–1 GB", "PHP" to "±30–100 MB",
@@ -96,6 +99,9 @@ object Modules {
         val a = mutableListOf("$native/libproot.so", "--link2symlink", "--kill-on-exit")
         val d = dir(m).path
         if (sdcard) a += listOf("-b", "/sdcard")
+        // Banyak aplikasi desktop butuh /dev/shm, yang tidak ada di Android.
+        val shm = if (m.id == desktop.id) File(d, "tmp/shm").apply { mkdirs() } else null
+        if (shm != null) a += listOf("-b", "${shm.path}:/dev/shm")
         if (m.pm == "pkg") {
             val t = "/data/data/com.termux/files"
             val pre = "$t/usr"
@@ -159,12 +165,13 @@ object Modules {
             val env = prootEnv()
             check(local == null || local.canRead()) { "File tidak ditemukan atau tidak bisa dibaca" }
             // Perkiraan kasar ruang minimum.
-            needSpace(Engine.app.filesDir, when (m.id) { "alpine" -> 150L; "termux" -> 500L; else -> 1500L } shl 20)
+            needSpace(Engine.app.filesDir, when (m.id) { "alpine" -> 150L; "termux" -> 500L; "desktop" -> 1200L; else -> 1500L } shl 20)
             val src = local ?: download(url(m), m)
             checkCancel()
             wipe(dir(m))
             dir(m).mkdirs()
             if (m.pm == "pkg") termux(m, src) else linux(m, env, src)
+            if (m.id == desktop.id) desktopPackages()
             checkCancel()
             marker(m).createNewFile()
             null
@@ -176,8 +183,32 @@ object Modules {
         }
     }
 
-    private fun closeSessions(list: List<Module>) =
+    private fun closeSessions(list: List<Module>) {
+        if (desktop in list) Desktop.stop()
         Terminals.sessions.value.filter { it.module in list }.forEach { Terminals.close(it) }
+    }
+
+    private fun desktopPackages() {
+        status.value = "Memasang paket desktop…"
+        val (argv, env) = launch(desktop, false)
+        // XFCE ada di repositori community.
+        val script = "grep -q '^[^#].*/community' /etc/apk/repositories || " +
+            "{ c=$(sed -n 's|/main$|/community|p' /etc/apk/repositories); echo \"\$c\" >> /etc/apk/repositories; }; " +
+            "apk update && apk add ${Desktop.PACKAGES}"
+        val pb = ProcessBuilder(*argv, "-c", script).redirectErrorStream(true)
+        pb.environment().putAll(env)
+        val p = pb.start()
+        Thread { while (p.isAlive) { if (cancelled) p.destroyForcibly(); Thread.sleep(300) } }.start()
+        var last = ""
+        try {
+            p.inputStream.bufferedReader().forEachLine { last = it; status.value = "Desktop: ${it.take(80)}" }
+            val code = p.waitFor()
+            checkCancel()
+            check(code == 0) { "Paket desktop gagal dipasang. $last" }
+        } finally {
+            p.destroy()
+        }
+    }
 
     fun backup(m: Module) {
         if (busy.value) return
@@ -259,9 +290,10 @@ object Modules {
         if (m.pm == "pkg") return "https://github.com/termux/termux-packages/releases/latest/download/${fileName(m)}"
         val arch = when (Build.SUPPORTED_ABIS[0]) { "arm64-v8a" -> "arm64"; "x86_64" -> "amd64"; else -> "armhf" }
         val host = "https://images.linuxcontainers.org"
+        val distro = if (m.id == desktop.id) "alpine" else m.id
         val rows = index().map { it.split(";") }
-            .filter { it.size >= 6 && it[0] == m.id && it[2] == arch && it[3] == "default" }
-        val row = when (m.id) {
+            .filter { it.size >= 6 && it[0] == distro && it[2] == arch && it[3] == "default" }
+        val row = when (distro) {
             "ubuntu" -> rows.find { it[1] == "noble" }
             "debian" -> rows.find { it[1] == "trixie" }
             "fedora", "alpine" -> rows.filter { it[1].replace(".", "").toIntOrNull() != null }

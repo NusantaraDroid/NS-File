@@ -95,7 +95,7 @@ private fun ManualInstall(m: Module, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun ModulePage(onClose: () -> Unit) {
+fun ModulePage(onClose: () -> Unit, onDesktop: () -> Unit) {
     BackHandler(onBack = onClose)
     val installed by Modules.installed.collectAsState()
     val status by Modules.status.collectAsState()
@@ -124,9 +124,24 @@ fun ModulePage(onClose: () -> Unit) {
                     TextButton({ Terminals.close(s) }) { Text("Tutup") }
                 }
             }
+            Head("Desktop")
+            val desk = Modules.desktop
+            val hasDesk = desk.id in installed
+            Line("Desktop ringan", (if (hasDesk) "Terpasang" else "Alpine + XFCE minimal, terpasang ${Modules.moduleSize[desk.id]}") +
+                " • X11, tanpa VNC") {}
+            Row(Modifier.padding(horizontal = 8.dp)) {
+                if (hasDesk) {
+                    Button(onDesktop, enabled = !busy) { Text("Jalankan desktop") }
+                    TextButton({ openModule(desk); onClose() }, enabled = !busy) { Text("Shell") }
+                    TextButton({ more = desk }, enabled = !busy) { Text("Lainnya") }
+                } else {
+                    Button({ Modules.install(desk) }, enabled = !busy) { Text("Install desktop") }
+                    TextButton({ manual = desk }, enabled = !busy) { Text("Manual") }
+                }
+            }
             Head("Modul rekomendasi • kosong ${fmtSize(context, Modules.freeSpace())}")
             Line("Opsional", "Shell biasa, ADB, dan Root tetap jalan tanpa memasang modul.") {}
-            Modules.all.forEach { m ->
+            Modules.all.filter { it != Modules.desktop }.forEach { m ->
                 val has = m.id in installed
                 val info by key(m.id) {
                     produceState("Mengecek ukuran…", has) {

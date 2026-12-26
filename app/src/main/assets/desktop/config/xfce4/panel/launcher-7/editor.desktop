@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Editor
+Icon=/root/.config/nsfile-icons/editor.svg
+Exec=mousepad

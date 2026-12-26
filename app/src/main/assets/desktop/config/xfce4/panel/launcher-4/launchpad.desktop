@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Launchpad
+Icon=/root/.config/nsfile-icons/launchpad.svg
+Exec=rofi -show drun -config /root/.config/rofi/config.rasi

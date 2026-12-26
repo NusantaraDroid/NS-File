@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Browser
+Icon=/root/.config/nsfile-icons/browser.svg
+Exec=exo-open --launch WebBrowser

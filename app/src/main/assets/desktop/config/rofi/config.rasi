@@ -1,0 +1,17 @@
+configuration {
+  modi: "drun";
+  show-icons: true;
+  drun-display-format: "{name}";
+  me-select-entry: "";
+  me-accept-entry: "MousePrimary";
+}
+* { background-color: transparent; text-color: #ffffff; font: "Sans 10"; }
+window { fullscreen: true; background-color: #232a4d; padding: 24px 60px; }
+inputbar { background-color: #3b4270; border-radius: 10px; padding: 8px 14px; margin: 0 220px 20px; children: [ entry ]; }
+entry { placeholder: "Cari aplikasi"; placeholder-color: #b9bcd6; }
+listview { columns: 6; lines: 3; fixed-height: true; spacing: 10px; border: 0; scrollbar: false; }
+element normal.normal, element alternate.normal, element-text, element-icon { background-color: transparent; text-color: #ffffff; }
+element { orientation: vertical; padding: 10px 4px; spacing: 8px; border-radius: 12px; }
+element selected.normal { background-color: #3b4270; text-color: #ffffff; }
+element-icon { size: 44px; horizontal-align: 0.5; }
+element-text { horizontal-align: 0.5; }
